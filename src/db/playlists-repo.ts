@@ -109,24 +109,26 @@ export async function addItems(
   videoIds: string[],
 ): Promise<void> {
   if (videoIds.length === 0) return;
-  const maxRow = await db.getFirstAsync<{ m: number | null }>(
-    `SELECT MAX(sort_order) AS m FROM playlist_items WHERE playlist_id = ?`,
-    [playlistId],
-  );
-  let nextOrder = (maxRow?.m ?? -1) + 1;
-  const now = Date.now();
-  for (const videoId of videoIds) {
-    await db.runAsync(
-      `INSERT OR IGNORE INTO playlist_items (id, playlist_id, video_id, sort_order, added_at)
-       VALUES (?, ?, ?, ?, ?)`,
-      [uuidv4(), playlistId, videoId, nextOrder, now],
+  await db.withTransactionAsync(async () => {
+    const maxRow = await db.getFirstAsync<{ m: number | null }>(
+      `SELECT MAX(sort_order) AS m FROM playlist_items WHERE playlist_id = ?`,
+      [playlistId],
     );
-    nextOrder++;
-  }
-  await db.runAsync(
-    `UPDATE playlists SET updated_at = ? WHERE id = ?`,
-    [now, playlistId],
-  );
+    let nextOrder = (maxRow?.m ?? -1) + 1;
+    const now = Date.now();
+    for (const videoId of videoIds) {
+      await db.runAsync(
+        `INSERT OR IGNORE INTO playlist_items (id, playlist_id, video_id, sort_order, added_at)
+         VALUES (?, ?, ?, ?, ?)`,
+        [uuidv4(), playlistId, videoId, nextOrder, now],
+      );
+      nextOrder++;
+    }
+    await db.runAsync(
+      `UPDATE playlists SET updated_at = ? WHERE id = ?`,
+      [now, playlistId],
+    );
+  });
 }
 
 export async function removeItem(
@@ -134,14 +136,16 @@ export async function removeItem(
   playlistId: string,
   videoId: string,
 ): Promise<void> {
-  await db.runAsync(
-    `DELETE FROM playlist_items WHERE playlist_id = ? AND video_id = ?`,
-    [playlistId, videoId],
-  );
-  await db.runAsync(
-    `UPDATE playlists SET updated_at = ? WHERE id = ?`,
-    [Date.now(), playlistId],
-  );
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `DELETE FROM playlist_items WHERE playlist_id = ? AND video_id = ?`,
+      [playlistId, videoId],
+    );
+    await db.runAsync(
+      `UPDATE playlists SET updated_at = ? WHERE id = ?`,
+      [Date.now(), playlistId],
+    );
+  });
 }
 
 export async function reorderItems(
@@ -149,14 +153,16 @@ export async function reorderItems(
   playlistId: string,
   orderedVideoIds: string[],
 ): Promise<void> {
-  for (let i = 0; i < orderedVideoIds.length; i++) {
+  await db.withTransactionAsync(async () => {
+    for (let i = 0; i < orderedVideoIds.length; i++) {
+      await db.runAsync(
+        `UPDATE playlist_items SET sort_order = ? WHERE playlist_id = ? AND video_id = ?`,
+        [i, playlistId, orderedVideoIds[i]],
+      );
+    }
     await db.runAsync(
-      `UPDATE playlist_items SET sort_order = ? WHERE playlist_id = ? AND video_id = ?`,
-      [i, playlistId, orderedVideoIds[i]],
+      `UPDATE playlists SET updated_at = ? WHERE id = ?`,
+      [Date.now(), playlistId],
     );
-  }
-  await db.runAsync(
-    `UPDATE playlists SET updated_at = ? WHERE id = ?`,
-    [Date.now(), playlistId],
-  );
+  });
 }

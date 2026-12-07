@@ -39,12 +39,6 @@ export function PlayerPressableScale({
     const { onPress: press, disabled: off } = latestRef.current;
     if (!off && press) press();
   }, []);
-  const pressIn = useCallback(() => {
-    scale.value = withTiming(0.97, { duration: 60 });
-  }, [scale]);
-  const pressOut = useCallback(() => {
-    scale.value = withTiming(1, { duration: 100 });
-  }, [scale]);
 
   const tap = useMemo(() => {
     const g = Gesture.Tap()
@@ -54,7 +48,7 @@ export function PlayerPressableScale({
       .maxDuration(10000)
       .onBegin(() => {
         'worklet';
-        scheduleOnRN(pressIn);
+        scale.value = withTiming(0.97, { duration: 60 });
       })
       .onEnd((_e, success) => {
         'worklet';
@@ -62,11 +56,11 @@ export function PlayerPressableScale({
       })
       .onFinalize(() => {
         'worklet';
-        scheduleOnRN(pressOut);
+        scale.value = withTiming(1, { duration: 100 });
       });
     if (playerGestureRelations) g.blocksExternalGesture(...playerGestureRelations);
     return g;
-  }, [playerGestureRelations, firePress, pressIn, pressOut]);
+  }, [playerGestureRelations, firePress, scale]);
 
   return (
     <GestureDetector gesture={tap}>

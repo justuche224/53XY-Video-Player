@@ -60,10 +60,26 @@ export default function GroupDetailScreen() {
   // recently played episode of this show" for free.
   useFocusEffect(
     useCallback(() => {
-      getProgressMap(db).then(setProgress);
-      if (!group) return;
+      let cancelled = false;
+      getProgressMap(db)
+        .then((map) => {
+          if (!cancelled) setProgress(map);
+        })
+        .catch(() => {});
+      if (!group) {
+        return () => {
+          cancelled = true;
+        };
+      }
       const byId = new Map(group.items.map((v) => [v.id, v]));
-      getHistory(db).then((rows) => setResume(resolveLastPlayed(rows, byId)));
+      getHistory(db)
+        .then((rows) => {
+          if (!cancelled) setResume(resolveLastPlayed(rows, byId));
+        })
+        .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
     }, [db, group]),
   );
 
@@ -110,6 +126,7 @@ export default function GroupDetailScreen() {
       <FlashList
         data={group?.items ?? []}
         keyExtractor={(v) => v.id}
+        extraData={{ selectedIds, progress }}
         renderItem={({ item }) => {
           const isSelectionMode = selectedIds.size > 0;
           const selected = selectedIds.has(item.id);

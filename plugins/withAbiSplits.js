@@ -33,7 +33,11 @@ const withAbiSplits = (config, { abis = ['arm64-v8a', 'armeabi-v7a'], universalA
 `;
     // Insert at the top of the `android { ... }` block; the split config is
     // independent of defaultConfig/buildTypes so order is not significant.
-    config.modResults.contents = contents.replace(/^android \{\n/m, (m) => m + block);
+    const updated = contents.replace(/^android\s*\{[ \t]*\r?\n/m, (m) => m + block);
+    if (updated === contents) {
+      throw new Error('withAbiSplits: could not locate `android {` block in build.gradle');
+    }
+    config.modResults.contents = updated;
     return config;
   });
 

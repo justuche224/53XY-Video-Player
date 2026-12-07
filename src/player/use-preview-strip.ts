@@ -1,5 +1,5 @@
 // src/player/use-preview-strip.ts
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Directory, File, Paths } from 'expo-file-system';
 import { useSQLiteContext } from 'expo-sqlite';
 
@@ -7,7 +7,9 @@ import { getPreviewFrames, insertPreviewFrame } from '@/db/preview-frames-repo';
 import { FrameGrabber } from '@/native/frame-grabber';
 import {
   frameCount,
+  frameIndexFor,
   frameTimeMs,
+  nearestCompleted,
   previewIntervalSec,
 } from '@/player/preview-strip';
 
@@ -31,8 +33,8 @@ function previewFile(videoId: string, idx: number): File {
 export interface PreviewStrip {
   intervalSec: number;
   count: number;
-  /** Completed frames by slot index. */
-  frames: Map<number, string>;
+  /** On-demand lookup for a scrub timestamp — reads from a ref without triggering screen re-renders. */
+  getFrame: (sec: number) => string | null;
 }
 
 /**
@@ -42,7 +44,9 @@ export interface PreviewStrip {
  */
 export function usePreviewStrip(videoId: string, uri: string, durationSec: number): PreviewStrip {
   const db = useSQLiteContext();
-  const [frames, setFrames] = useState<Map<number, string>>(new Map());
+  // Kept in a ref rather than React state so background frame extraction
+  // (~4Hz for 1-2 minutes) never re-renders the full PlayerScreen tree.
+  const framesRef = useRef<Map<number, string>>(new Map());
 
   // Whole-second duration: player.duration is re-set on every timeUpdate, and
   // any sub-second jitter would change intervalSec/count and cancel-restart
@@ -52,7 +56,7 @@ export function usePreviewStrip(videoId: string, uri: string, durationSec: numbe
   const count = stableDurationSec > 0 ? frameCount(stableDurationSec, intervalSec) : 0;
 
   useEffect(() => {
-    setFrames(new Map());
+    framesRef.current = new Map();
   }, [videoId]);
 
   // Concurrency safety is the cancelled flag: a deps change (video switch,
@@ -81,7 +85,7 @@ export function usePreviewStrip(videoId: string, uri: string, durationSec: numbe
         return;
       }
       if (cancelled) return;
-      if (completed.size > 0) setFrames(new Map(completed));
+      framesRef.current = completed;
 
       for (let idx = 0; idx < count; idx++) {
         if (cancelled) return;
@@ -98,8 +102,8 @@ export function usePreviewStrip(videoId: string, uri: string, durationSec: numbe
           if (cancelled) return;
           if (result) {
             await insertPreviewFrame(db, videoId, idx, timeMs, result.uri);
+            if (cancelled) return;
             completed.set(idx, result.uri);
-            setFrames(new Map(completed));
           }
         } catch {
           // Extraction can fail on odd codecs/positions — skip the slot.
@@ -113,6 +117,17 @@ export function usePreviewStrip(videoId: string, uri: string, durationSec: numbe
     };
   }, [db, videoId, uri, stableDurationSec, intervalSec, count]);
 
+  const getFrame = useCallback(
+    (sec: number): string | null => {
+      const frames = framesRef.current;
+      if (count <= 0 || frames.size === 0) return null;
+      const idx = frameIndexFor(sec, intervalSec, count);
+      const near = nearestCompleted(idx, frames, count);
+      return near !== null ? frames.get(near) ?? null : null;
+    },
+    [intervalSec, count],
+  );
+
   // Stable object while nothing changed, so consumers can depend on it.
-  return useMemo(() => ({ intervalSec, count, frames }), [intervalSec, count, frames]);
+  return useMemo(() => ({ intervalSec, count, getFrame }), [intervalSec, count, getFrame]);
 }

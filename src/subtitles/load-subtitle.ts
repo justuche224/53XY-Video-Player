@@ -28,6 +28,12 @@ const SNIFF_PREFIX_BYTES = 64 * 1024;
  */
 export async function loadSubtitle(uri: string, name: string): Promise<LoadedSubtitle> {
   const file = new File(uri);
+  // Check reported size before reading into memory so a mispicked large video
+  // or archive from SAF ('*/*') cannot OOM the JS heap.
+  const reportedSize = file.size;
+  if (typeof reportedSize === 'number' && reportedSize > MAX_SUBTITLE_BYTES) {
+    throw new SubtitleTooLargeError();
+  }
   const bytes = await file.bytes();
   if (bytes.length > MAX_SUBTITLE_BYTES) throw new SubtitleTooLargeError();
 

@@ -16,7 +16,7 @@ interface PlayerGesturesProps {
   onBoostEnd: () => void;
   onPanStart: () => void;
   onPanMove: (x: number, translationX: number, translationY: number, width: number, height: number) => void;
-  onPanEnd: () => void;
+  onPanEnd: (success: boolean) => void;
   /** Resting zoom scale; the pinch worklet reads it at onStart as the base. */
   zoomScale: ReturnType<typeof useSharedValue<number>>;
   /** Dynamic pinch ceiling (see src/player/zoom.ts maxPinchScale); the pinch worklet reads it live. */
@@ -105,9 +105,9 @@ export function PlayerGestures({
         'worklet';
         scheduleOnRN(onPanMove, e.x, e.translationX, e.translationY, width.value, height.value);
       })
-      .onEnd(() => {
+      .onFinalize((_e, success) => {
         'worklet';
-        scheduleOnRN(onPanEnd);
+        scheduleOnRN(onPanEnd, success);
       });
 
     // Two-finger zoom. zoomBase is captured at onStart so e.scale (relative to

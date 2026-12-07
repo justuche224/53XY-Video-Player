@@ -1,4 +1,5 @@
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from './app-text';
 import type { LibraryVideo } from '@/library/types';
@@ -29,6 +30,7 @@ export function VideoInfoSheet({
   onClose: () => void;
 }) {
   const { colors, radius, spacing } = useTheme();
+  const insets = useSafeAreaInsets();
 
   if (!video) return null;
 
@@ -53,6 +55,7 @@ export function VideoInfoSheet({
               borderTopLeftRadius: radius.xl,
               borderTopRightRadius: radius.xl,
               padding: spacing.lg,
+              paddingBottom: spacing.lg + insets.bottom,
               gap: spacing.sm,
             },
           ]}

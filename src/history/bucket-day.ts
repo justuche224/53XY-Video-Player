@@ -18,7 +18,7 @@ export function dayBucket(timestampMs: number, nowMs: number): DayBucket {
   const key = String(day);
   const diffDays = Math.round((today - day) / DAY_MS);
 
-  if (diffDays <= 0) return { key, label: 'Today' };
+  if (diffDays <= 0) return { key: String(today), label: 'Today' };
   if (diffDays === 1) return { key, label: 'Yesterday' };
 
   const d = new Date(timestampMs);

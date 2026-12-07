@@ -67,40 +67,42 @@ class FrameGrabberModule : Module() {
         var bestScore = -1.0
         var bestPositionMs = 0.0
 
-        for (positionMs in options.positionsMs) {
-          val bitmap =
-            grabScaled(retriever, (positionMs * 1000).toLong(), options.targetWidth, options.exact)
-              ?: continue
-          val score = FrameScorer.score(bitmap)
-          if (score > bestScore) {
-            bestBitmap?.recycle()
-            bestBitmap = bitmap
-            bestScore = score
-            bestPositionMs = positionMs
-          } else {
-            bitmap.recycle()
-          }
-          if (score >= options.minScore) break
-        }
-
-        val winner = bestBitmap ?: return@AsyncFunction null
-        val path = options.outPath.removePrefix("file://")
         try {
-          writeJpeg(winner, path, options.quality)
-        } finally {
-          // Guarantee the recycle whether writeJpeg succeeds or throws (e.g. disk
-          // full, uncreatable parent dir) — otherwise the winner's native-heap
-          // pixels leak until finalization on API 24/25.
-          winner.recycle()
-        }
+          for (positionMs in options.positionsMs) {
+            val bitmap =
+              grabScaled(retriever, (positionMs * 1000).toLong(), options.targetWidth, options.exact)
+                ?: continue
+            val score = try {
+              FrameScorer.score(bitmap)
+            } catch (t: Throwable) {
+              bitmap.recycle()
+              throw t
+            }
+            if (score > bestScore) {
+              bestBitmap?.recycle()
+              bestBitmap = bitmap
+              bestScore = score
+              bestPositionMs = positionMs
+            } else {
+              bitmap.recycle()
+            }
+            if (score >= options.minScore) break
+          }
 
-        mapOf(
-          "uri" to "file://$path",
-          "positionMs" to bestPositionMs,
-          "score" to bestScore,
-        )
+          val winner = bestBitmap ?: return@AsyncFunction null
+          val path = options.outPath.removePrefix("file://")
+          writeJpeg(winner, path, options.quality)
+
+          mapOf(
+            "uri" to "file://$path",
+            "positionMs" to bestPositionMs,
+            "score" to bestScore,
+          )
+        } finally {
+          bestBitmap?.recycle()
+        }
       } finally {
-        retriever.release()
+        runCatching { retriever.release() }
       }
     }.runOnQueue(appContext.backgroundCoroutineScope)
   }
@@ -121,23 +123,29 @@ class FrameGrabberModule : Module() {
     targetWidth: Int,
     exact: Boolean,
   ): Bitmap? {
+    val safeWidth = targetWidth.coerceAtLeast(1)
     val option =
       if (exact) MediaMetadataRetriever.OPTION_CLOSEST
       else MediaMetadataRetriever.OPTION_CLOSEST_SYNC
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-      return retriever.getScaledFrameAtTime(timeUs, option, targetWidth, targetWidth)
+      return retriever.getScaledFrameAtTime(timeUs, option, safeWidth, safeWidth)
     }
     val full = retriever.getFrameAtTime(timeUs, option) ?: return null
-    // Fit inside a targetWidth x targetWidth box on the longer edge, matching the
+    // Fit inside a safeWidth x safeWidth box on the longer edge, matching the
     // API >= O_MR1 path above. Scaling by width alone overshoots for portrait video:
     // a 1080x1920 source at targetWidth=640 would come out 640x1137 (longest edge
     // 1137, ~3.2x the intended pixel area) instead of 360x640.
     val longerEdge = max(full.width, full.height)
-    if (longerEdge <= targetWidth) return full
-    val scale = targetWidth.toFloat() / longerEdge
+    if (longerEdge <= safeWidth) return full
+    val scale = safeWidth.toFloat() / longerEdge
     val width = (full.width * scale).toInt().coerceAtLeast(1)
     val height = (full.height * scale).toInt().coerceAtLeast(1)
-    val scaled = Bitmap.createScaledBitmap(full, width, height, true)
+    val scaled = try {
+      Bitmap.createScaledBitmap(full, width, height, true)
+    } catch (t: Throwable) {
+      full.recycle()
+      throw t
+    }
     if (scaled !== full) full.recycle()
     return scaled
   }
@@ -150,16 +158,29 @@ class FrameGrabberModule : Module() {
       // directory now exists; only fail loudly if it's genuinely still missing.
       throw java.io.IOException("Could not create thumbnail directory: ${parent.path}")
     }
-    val ok = FileOutputStream(file).use { out ->
-      bitmap.compress(Bitmap.CompressFormat.JPEG, (quality * 100).toInt().coerceIn(1, 100), out)
-    }
-    if (!ok) {
-      // A false return means the encoder wrote a partial/empty file. Leaving it in
-      // place would let Task 5 persist that uri and thumb-policy's needsThumbnail
-      // treat a 0-byte JPEG as healthy since the file exists — a tile that never
-      // self-heals. Delete it and fail the promise instead.
-      file.delete()
-      throw java.io.IOException("Bitmap.compress returned false for $path")
+    // Write to a sibling temp file and atomically rename so a process kill or
+    // concurrent reader never sees a truncated JPEG on disk.
+    val tempFile = File.createTempFile(".tmp-", ".jpg", parent)
+    var renamed = false
+    try {
+      val ok = FileOutputStream(tempFile).use { out ->
+        bitmap.compress(Bitmap.CompressFormat.JPEG, (quality * 100).toInt().coerceIn(1, 100), out)
+      }
+      if (!ok) {
+        throw java.io.IOException("Bitmap.compress returned false for $path")
+      }
+      if (!tempFile.renameTo(file)) {
+        // Fallback when target exists on filesystems that refuse overwrite rename.
+        if (file.exists() && !file.delete()) {
+          throw java.io.IOException("Could not replace existing file: $path")
+        }
+        if (!tempFile.renameTo(file)) {
+          throw java.io.IOException("Could not rename temp thumbnail to $path")
+        }
+      }
+      renamed = true
+    } finally {
+      if (!renamed) tempFile.delete()
     }
   }
 }

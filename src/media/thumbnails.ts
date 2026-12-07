@@ -53,12 +53,40 @@ function thumbFile(videoId: string, width: number): File {
 
 function ensureThumbDir(): void {
   const dir = new Directory(Paths.document, THUMB_DIR);
-  if (!dir.exists) dir.create();
+  if (!dir.exists) dir.create({ idempotent: true });
 }
 
 /** True when a thumbnail of this size is already on disk. */
 export function hasThumbnailFile(videoId: string, width: number = THUMB_WIDTH_CARD): boolean {
   return thumbFile(videoId, width).exists;
+}
+
+/** Single directory listing of all thumbnail filenames on disk (avoids N stat() calls). */
+export function listThumbnailFiles(): Set<string> {
+  try {
+    const dir = new Directory(Paths.document, THUMB_DIR);
+    if (!dir.exists) return new Set();
+    return new Set(dir.list().map((entry) => entry.name));
+  } catch {
+    return new Set();
+  }
+}
+
+/** Best-effort removal of all thumbnail sizes for videos deleted from the library. */
+export function deleteThumbnailsByIds(videoIds: string[]): void {
+  if (videoIds.length === 0) return;
+  const widths = [THUMB_WIDTH_CARD, ...OTHER_WIDTHS];
+  for (const videoId of videoIds) {
+    for (const width of widths) {
+      if (inFlight.has(`${videoId}@${width}`)) continue;
+      try {
+        const file = thumbFile(videoId, width);
+        if (file.exists) file.delete();
+      } catch {
+        // Ignore missing/locked files during cleanup.
+      }
+    }
+  }
 }
 
 /**
@@ -77,8 +105,12 @@ function deleteSiblingThumbnails(videoId: string): void {
     OTHER_WIDTHS.filter((width) => inFlight.has(`${videoId}@${width}`)),
   );
   for (const width of siblingWidthsToDelete(OTHER_WIDTHS, inFlightWidths)) {
-    const file = thumbFile(videoId, width);
-    if (file.exists) file.delete();
+    try {
+      const file = thumbFile(videoId, width);
+      if (file.exists) file.delete();
+    } catch {
+      // Best-effort sibling invalidation must never mark a succeeded card as failed.
+    }
   }
 }
 
@@ -98,7 +130,7 @@ export function getOrCreateThumbnail(
   const running = inFlight.get(key);
   if (running) return running;
 
-  const promise = limit(() => resolveThumbnail(db, video, width)).finally(() => {
+  const promise = resolveThumbnail(db, video, width).finally(() => {
     inFlight.delete(key);
   });
   inFlight.set(key, promise);
@@ -110,6 +142,8 @@ async function resolveThumbnail(
   video: LibraryVideo,
   width: number,
 ): Promise<string | null> {
+  // Fast-path cache hits and give-ups BEFORE acquiring a native decode slot so
+  // cached tiles never queue behind slow background frame extractions.
   const file = thumbFile(video.id, width);
   const state = await getThumbState(db, video.id);
   const isCard = width === THUMB_WIDTH_CARD;
@@ -118,31 +152,35 @@ async function resolveThumbnail(
   if (action === 'serve') return file.uri;
   if (action === 'give-up') return null;
 
-  ensureThumbDir();
+  return limit(async () => {
+    // Re-check existence in case the file appeared while queued.
+    if (decideThumbAction(state, file.exists, isCard) === 'serve') return file.uri;
 
-  // The card frame already picked a good moment; match it rather than re-scoring.
-  const positionsMs =
-    !isCard && state?.timeMs != null ? [state.timeMs] : candidatePositions(video.durationMs);
+    // The card frame already picked a good moment; match it rather than re-scoring.
+    const positionsMs =
+      !isCard && state?.timeMs != null ? [state.timeMs] : candidatePositions(video.durationMs);
 
-  try {
-    const result = await FrameGrabber.grabFrame(video.uri, {
-      positionsMs,
-      targetWidth: width,
-      minScore: THUMB_MIN_SCORE,
-      quality: isCard ? THUMB_QUALITY_CARD : THUMB_QUALITY_HERO,
-      outPath: file.uri,
-    });
-    if (!result) {
+    try {
+      ensureThumbDir();
+      const result = await FrameGrabber.grabFrame(video.uri, {
+        positionsMs,
+        targetWidth: width,
+        minScore: THUMB_MIN_SCORE,
+        quality: isCard ? THUMB_QUALITY_CARD : THUMB_QUALITY_HERO,
+        outPath: file.uri,
+      });
+      if (!result) {
+        if (isCard) await recordThumbFailure(db, video.id, THUMB_VERSION);
+        return null;
+      }
+      if (isCard) {
+        await setThumbResult(db, video.id, result.uri, result.positionMs, THUMB_VERSION);
+        deleteSiblingThumbnails(video.id);
+      }
+      return result.uri;
+    } catch {
       if (isCard) await recordThumbFailure(db, video.id, THUMB_VERSION);
       return null;
     }
-    if (isCard) {
-      await setThumbResult(db, video.id, result.uri, result.positionMs, THUMB_VERSION);
-      deleteSiblingThumbnails(video.id);
-    }
-    return result.uri;
-  } catch {
-    if (isCard) await recordThumbFailure(db, video.id, THUMB_VERSION);
-    return null;
-  }
+  });
 }

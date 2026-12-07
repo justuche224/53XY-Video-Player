@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from './app-text';
 import { IconButton } from './icon-button';
@@ -17,6 +18,7 @@ export function EditGroupSheet({
   onSubmit: (newName: string | null) => void;
 }) {
   const { colors, radius, spacing } = useTheme();
+  const insets = useSafeAreaInsets();
   const [name, setName] = useState(defaultName);
 
   useEffect(() => {
@@ -54,6 +56,7 @@ export function EditGroupSheet({
                 borderTopLeftRadius: radius.xl,
                 borderTopRightRadius: radius.xl,
                 padding: spacing.lg,
+                paddingBottom: spacing.lg + insets.bottom,
               },
             ]}
             onPress={() => {}}>

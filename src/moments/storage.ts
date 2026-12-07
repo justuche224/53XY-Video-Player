@@ -107,8 +107,10 @@ export function ensureMomentsDir(): string {
 
 export function writeManifest(dir: string, moments: Moment[]): void {
   const directory = new Directory(dir);
-  const file = ensureChildFile(directory, MANIFEST_FILENAME, 'application/json');
-  file.write(toManifestJson(moments));
+  const tmp = ensureChildFile(directory, `${MANIFEST_FILENAME}.tmp`, 'application/json');
+  tmp.write(toManifestJson(moments));
+  const dest = ensureChildFile(directory, MANIFEST_FILENAME, 'application/json');
+  tmp.moveSync(dest, { overwrite: true });
 }
 
 /** Empty when the manifest is absent, unreadable, or unparseable. */

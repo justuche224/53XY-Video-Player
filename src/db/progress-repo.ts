@@ -20,6 +20,22 @@ interface ProgressRow {
   completed: number;
 }
 
+export async function getProgressForVideo(
+  db: SQLiteDatabase,
+  videoId: string,
+): Promise<ProgressEntry | null> {
+  const r = await db.getFirstAsync<ProgressRow>(
+    'SELECT video_id, position_ms, percent, completed FROM watch_progress WHERE video_id = ?',
+    [videoId],
+  );
+  if (!r) return null;
+  return {
+    positionMs: r.position_ms,
+    percent: r.percent,
+    completed: r.completed === 1,
+  };
+}
+
 export async function getProgressMap(db: SQLiteDatabase): Promise<ProgressMap> {
   const rows = await db.getAllAsync<ProgressRow>(
     'SELECT video_id, position_ms, percent, completed FROM watch_progress',
@@ -56,10 +72,22 @@ export async function upsertProgress(
   );
 }
 
+const DELETE_CHUNK_SIZE = 500;
+
 export async function deleteProgressByIds(db: SQLiteDatabase, ids: string[]): Promise<void> {
   if (ids.length === 0) return;
-  const placeholders = ids.map(() => '?').join(',');
-  await db.runAsync(`DELETE FROM watch_progress WHERE video_id IN (${placeholders})`, ids);
+  const runChunks = async () => {
+    for (let i = 0; i < ids.length; i += DELETE_CHUNK_SIZE) {
+      const chunk = ids.slice(i, i + DELETE_CHUNK_SIZE);
+      const placeholders = chunk.map(() => '?').join(',');
+      await db.runAsync(`DELETE FROM watch_progress WHERE video_id IN (${placeholders})`, chunk);
+    }
+  };
+  if (ids.length <= DELETE_CHUNK_SIZE) {
+    await runChunks();
+  } else {
+    await db.withTransactionAsync(runChunks);
+  }
 }
 
 export async function setVideosPlayedState(
@@ -190,8 +218,16 @@ export async function setSubtitleDelay(
 }
 
 /**
- * Returns the persisted embedded-subtitle track id for a video, or null when
- * the user has never selected one (or explicitly turned subtitles off).
+ * Sentinel persisted in `embedded_subtitle_id` when the user explicitly turns
+ * embedded subtitles off, distinguishing deliberate "Off" from `NULL` ("never
+ * configured", which auto-selects the first available track).
+ */
+export const EMBEDDED_SUBTITLE_OFF = '__off__';
+
+/**
+ * Returns the persisted embedded-subtitle track id for a video,
+ * `EMBEDDED_SUBTITLE_OFF` when explicitly turned off, or `null` when the user
+ * has never configured one.
  */
 export async function getEmbeddedSubtitleId(
   db: SQLiteDatabase,

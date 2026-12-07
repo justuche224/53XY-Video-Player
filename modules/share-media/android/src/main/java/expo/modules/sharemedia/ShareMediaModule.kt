@@ -1,5 +1,6 @@
 package expo.modules.sharemedia
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
@@ -10,6 +11,9 @@ import expo.modules.kotlin.modules.ModuleDefinition
 
 class NonContentUriException(uri: String) :
   CodedException("Only content:// URIs can be shared, received: $uri")
+
+class ShareUnavailableException :
+  CodedException("No app available to share these videos")
 
 /**
  * Multi-file sharing. expo-sharing's shareAsync takes a single url, so sharing
@@ -56,7 +60,11 @@ class ShareMediaModule : Module() {
         }
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 
-        activity.startActivity(Intent.createChooser(intent, dialogTitle))
+        try {
+          activity.startActivity(Intent.createChooser(intent, dialogTitle))
+        } catch (_: ActivityNotFoundException) {
+          throw ShareUnavailableException()
+        }
       }
     }
   }

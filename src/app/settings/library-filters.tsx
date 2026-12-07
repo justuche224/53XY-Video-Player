@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -38,7 +38,10 @@ export default function LibraryFiltersScreen() {
   const { filter, setMin, setMax, addNamePattern, removeNamePattern } = useFilterSettings();
   const [dialog, setDialog] = useState<'min' | 'max' | null>(null);
   const allVideos = useAllVideos();
-  const hidden = allVideos.length - applyFilters(allVideos, filter).length;
+  const hidden = useMemo(
+    () => allVideos.length - applyFilters(allVideos, filter).length,
+    [allVideos, filter],
+  );
 
   return (
     <Screen style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.lg }}>

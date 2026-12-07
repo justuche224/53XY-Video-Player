@@ -1,19 +1,7 @@
-import { useSQLiteContext } from 'expo-sqlite';
-import { useEffect, useState } from 'react';
-
-import { getAllVideos } from '@/db/videos-repo';
+import { useLibraryData } from './library-provider';
 import type { LibraryVideo } from './types';
 
-/** Loads the full, unfiltered library once (Settings folder list + hidden count). */
+/** Returns the full, unfiltered library from the shared LibraryProvider cache. */
 export function useAllVideos(): LibraryVideo[] {
-  const db = useSQLiteContext();
-  const [all, setAll] = useState<LibraryVideo[]>([]);
-  useEffect(() => {
-    let cancelled = false;
-    getAllVideos(db)
-      .then((rows) => { if (!cancelled) setAll(rows); })
-      .catch(() => { /* non-essential read; ignore */ });
-    return () => { cancelled = true; };
-  }, [db]);
-  return all;
+  return useLibraryData().videos;
 }

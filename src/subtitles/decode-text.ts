@@ -12,76 +12,82 @@ const CP1252_HIGH = [
 
 const CHUNK = 4096;
 
-function codePointsToString(cps: number[]): string {
-  let out = '';
-  for (let i = 0; i < cps.length; i += CHUNK) {
-    out += String.fromCodePoint(...cps.slice(i, i + CHUNK));
-  }
-  return out;
-}
-
 /** Strict UTF-8 decode. Returns null on any invalid sequence, which is the
  *  signal to fall back to CP1252. */
 function decodeUtf8(bytes: Uint8Array): string | null {
-  const cps: number[] = [];
+  const parts: string[] = [];
+  const buf: number[] = [];
   let i = 0;
   while (i < bytes.length) {
     const b = bytes[i];
     if (b < 0x80) {
-      cps.push(b);
+      buf.push(b);
       i += 1;
-      continue;
-    }
-    let need: number;
-    let cp: number;
-    if (b >= 0xc2 && b <= 0xdf) {
-      need = 1;
-      cp = b & 0x1f;
-    } else if (b >= 0xe0 && b <= 0xef) {
-      need = 2;
-      cp = b & 0x0f;
-    } else if (b >= 0xf0 && b <= 0xf4) {
-      need = 3;
-      cp = b & 0x07;
     } else {
-      return null;
+      let need: number;
+      let cp: number;
+      if (b >= 0xc2 && b <= 0xdf) {
+        need = 1;
+        cp = b & 0x1f;
+      } else if (b >= 0xe0 && b <= 0xef) {
+        need = 2;
+        cp = b & 0x0f;
+      } else if (b >= 0xf0 && b <= 0xf4) {
+        need = 3;
+        cp = b & 0x07;
+      } else {
+        return null;
+      }
+      if (i + need >= bytes.length) return null;
+      for (let k = 1; k <= need; k += 1) {
+        const c = bytes[i + k];
+        if (c < 0x80 || c > 0xbf) return null;
+        cp = (cp << 6) | (c & 0x3f);
+      }
+      // Reject overlongs, surrogates and out-of-range code points.
+      if (need === 2 && cp < 0x800) return null;
+      if (need === 3 && (cp < 0x10000 || cp > 0x10ffff)) return null;
+      if (cp >= 0xd800 && cp <= 0xdfff) return null;
+      buf.push(cp);
+      i += need + 1;
     }
-    if (i + need >= bytes.length) return null;
-    for (let k = 1; k <= need; k += 1) {
-      const c = bytes[i + k];
-      if (c < 0x80 || c > 0xbf) return null;
-      cp = (cp << 6) | (c & 0x3f);
+    if (buf.length >= CHUNK) {
+      parts.push(String.fromCodePoint(...buf));
+      buf.length = 0;
     }
-    // Reject overlongs, surrogates and out-of-range code points.
-    if (need === 2 && cp < 0x800) return null;
-    if (need === 3 && (cp < 0x10000 || cp > 0x10ffff)) return null;
-    if (cp >= 0xd800 && cp <= 0xdfff) return null;
-    cps.push(cp);
-    i += need + 1;
   }
-  return codePointsToString(cps);
+  if (buf.length > 0) parts.push(String.fromCodePoint(...buf));
+  return parts.join('');
 }
 
 function decodeCp1252(bytes: Uint8Array): string {
-  const cps: number[] = [];
+  const parts: string[] = [];
+  const buf: number[] = [];
   for (let i = 0; i < bytes.length; i += 1) {
     const b = bytes[i];
-    cps.push(b >= 0x80 && b <= 0x9f ? CP1252_HIGH[b - 0x80] : b);
+    buf.push(b >= 0x80 && b <= 0x9f ? CP1252_HIGH[b - 0x80] : b);
+    if (buf.length >= CHUNK) {
+      parts.push(String.fromCodePoint(...buf));
+      buf.length = 0;
+    }
   }
-  return codePointsToString(cps);
+  if (buf.length > 0) parts.push(String.fromCodePoint(...buf));
+  return parts.join('');
 }
 
 function decodeUtf16(bytes: Uint8Array, littleEndian: boolean): string {
-  const units: number[] = [];
+  const parts: string[] = [];
+  const buf: number[] = [];
   for (let i = 0; i + 1 < bytes.length; i += 2) {
-    units.push(littleEndian ? bytes[i] | (bytes[i + 1] << 8) : (bytes[i] << 8) | bytes[i + 1]);
+    buf.push(littleEndian ? bytes[i] | (bytes[i + 1] << 8) : (bytes[i] << 8) | bytes[i + 1]);
+    if (buf.length >= CHUNK) {
+      // fromCharCode preserves surrogate pairs, so astral planes survive.
+      parts.push(String.fromCharCode(...buf));
+      buf.length = 0;
+    }
   }
-  let out = '';
-  for (let i = 0; i < units.length; i += CHUNK) {
-    // fromCharCode preserves surrogate pairs, so astral planes survive.
-    out += String.fromCharCode(...units.slice(i, i + CHUNK));
-  }
-  return out;
+  if (buf.length > 0) parts.push(String.fromCharCode(...buf));
+  return parts.join('');
 }
 
 /**

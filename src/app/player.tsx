@@ -1,7 +1,7 @@
 // src/app/player.tsx
 import { MaterialIcons } from '@expo/vector-icons';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useKeepAwake } from 'expo-keep-awake';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as Brightness from 'expo-brightness';
 import * as Haptics from 'expo-haptics';
 import * as ScreenOrientation from 'expo-screen-orientation';
@@ -15,7 +15,15 @@ import type { AppStateStatus } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
-import { getDisplayMode, getEmbeddedSubtitleId, getProgressMap, setDisplayMode, setEmbeddedSubtitleId, upsertProgress } from '@/db/progress-repo';
+import {
+  EMBEDDED_SUBTITLE_OFF,
+  getDisplayMode,
+  getEmbeddedSubtitleId,
+  getProgressForVideo,
+  setDisplayMode,
+  setEmbeddedSubtitleId,
+  upsertProgress,
+} from '@/db/progress-repo';
 import { getMomentsForVideo } from '@/db/moments-repo';
 import { buildProgress, shouldWrite } from '@/player/progress-writer';
 import { markerFractions } from '@/player/moment-markers';
@@ -33,7 +41,6 @@ import { usePictureInPicture } from '@/player/use-pip';
 import { useAutoplayNext } from '@/player/use-autoplay-next';
 import { useSubtitleSize } from '@/player/use-subtitle-size';
 import { usePreviewStrip } from '@/player/use-preview-strip';
-import { frameIndexFor, nearestCompleted } from '@/player/preview-strip';
 import { shouldAutoplayNext, AUTOPLAY_COUNTDOWN_SEC } from '@/player/autoplay-next';
 import { badgeMinutes, fadeVolume, remainingSec, type SleepTimer } from '@/player/sleep-timer';
 import { parseEpisode } from '@/library/parse-episode';
@@ -96,7 +103,6 @@ export default function PlayerScreen() {
   const router = useRouter();
 
   const db = useSQLiteContext();
-  useKeepAwake();
 
   // ── Coach mark: first-open-after-tour gesture card ──────────────────────
   const { status: onboardingStatus } = useOnboarding();
@@ -120,10 +126,17 @@ export default function PlayerScreen() {
       setPlaylistItems([]);
       return;
     }
-    getPlaylistItems(db, playlistId).then((rows) => {
-      const byId = new Map(videos.map((v) => [v.id, v]));
-      setPlaylistItems(resolvePlaylistItems(rows, byId));
-    });
+    let cancelled = false;
+    getPlaylistItems(db, playlistId)
+      .then((rows) => {
+        if (cancelled) return;
+        const byId = new Map(videos.map((v) => [v.id, v]));
+        setPlaylistItems(resolvePlaylistItems(rows, byId));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [db, playlistId, videos]);
 
   // Ad-hoc queue from a contextual-bar multi-selection: play exactly those
@@ -194,6 +207,19 @@ export default function PlayerScreen() {
 
   // ── UI state reflected from player ──────────────────────────────────────
   const [playing, setPlaying] = useState(false);
+
+  // Keep the screen awake only while actively playing — pausing or hitting the
+  // sleep timer lets the device sleep normally.
+  useEffect(() => {
+    if (playing) {
+      void activateKeepAwakeAsync('player');
+    } else {
+      void deactivateKeepAwake('player');
+    }
+    return () => {
+      void deactivateKeepAwake('player');
+    };
+  }, [playing]);
   const [positionSec, setPositionSec] = useState(0);
   const [durationSec, setDurationSec] = useState(0);
   const [rate, setRate] = useState(1);
@@ -255,9 +281,11 @@ export default function PlayerScreen() {
   const [levelHud, setLevelHud] = useState<{ kind: 'brightness' | 'volume'; level: number } | null>(null);
   const [scrubHud, setScrubHud] = useState<{ targetSec: number; deltaSec: number } | null>(null);
 
-  // Saved screen brightness (restored on unmount) and current brightness tracking
-  const originalBrightnessRef = useRef<number>(1);
+  // Saved screen brightness (restored on unmount only if the user actually
+  // adjusted brightness) and current brightness tracking.
+  const originalBrightnessRef = useRef<number | null>(null);
   const brightnessRef = useRef<number>(1);
+  const userAdjustedBrightnessRef = useRef<boolean>(false);
   // Per-drag axis lock and starting values
   const panRef = useRef<{
     axis: 'horizontal' | 'vertical' | null;
@@ -393,9 +421,8 @@ export default function PlayerScreen() {
     let cancelled = false;
     (async () => {
       try {
-        const map = await getProgressMap(db);
+        const saved = await getProgressForVideo(db, videoId);
         if (cancelled) return;
-        const saved = map.get(videoId);
         if (saved && shouldResume(saved.positionMs, saved.percent)) {
           player.currentTime = saved.positionMs / 1000;
           lastPositionSecRef.current = saved.positionMs / 1000;
@@ -578,6 +605,7 @@ export default function PlayerScreen() {
         // be active at a time, so first non-empty wins.
         note: subtitles.activeText || embeddedCueRef.current,
       });
+      if (currentVideoIdRef.current !== video.id) return;
       setSavedMoment(moment);
 
       // Nag at most once, and only when the capture actually landed in the
@@ -586,6 +614,7 @@ export default function PlayerScreen() {
       if (!momentsDirIsShared()) {
         try {
           const shown = await getSetting(db, 'moments.storagePromptShown');
+          if (currentVideoIdRef.current !== video.id) return;
           if (shown !== '1') {
             setShowStorageSheet(true);
             await setSetting(db, 'moments.storagePromptShown', '1');
@@ -681,16 +710,22 @@ export default function PlayerScreen() {
     if (sleepTimer?.kind !== 'minutes') {
       setSleepRemainingSec(null);
       // Undo a mid-fade cancel — fade is the only thing that touches volume.
-      player.volume = 1;
+      ignoreIfReleased(() => {
+        player.volume = 1;
+      }, 'sleepTimerReset');
       return;
     }
     const tick = () => {
       const rem = remainingSec(sleepTimer.endAtMs, Date.now());
       setSleepRemainingSec(rem);
-      player.volume = fadeVolume(rem);
+      ignoreIfReleased(() => {
+        player.volume = fadeVolume(rem);
+        if (rem <= 0) {
+          player.pause();
+          player.volume = 1;
+        }
+      }, 'sleepTimerTick');
       if (rem <= 0) {
-        player.pause();
-        player.volume = 1;
         setSleepTimer(null);
         showToast('Sleep timer paused playback');
       }
@@ -723,53 +758,72 @@ export default function PlayerScreen() {
 
   // ── Brightness save on mount / restore on unmount ────────────────────────
   useEffect(() => {
+    let mounted = true;
     Brightness.getBrightnessAsync()
       .then((b) => {
-        if (b >= 0) {
-          originalBrightnessRef.current = b;
+        if (!mounted) return;
+        originalBrightnessRef.current = b;
+        if (b >= 0 && !userAdjustedBrightnessRef.current) {
           brightnessRef.current = b;
         }
       })
       .catch(() => {});
     return () => {
-      Brightness.setBrightnessAsync(originalBrightnessRef.current).catch(() => {});
+      mounted = false;
+      if (!userAdjustedBrightnessRef.current) return;
+      const orig = originalBrightnessRef.current;
+      if (orig !== null && orig >= 0) {
+        Brightness.setBrightnessAsync(orig).catch(() => {});
+      } else {
+        Brightness.restoreSystemBrightnessAsync().catch(() => {});
+      }
     };
   }, []);
 
   // ── Track availability events ────────────────────────────────────────────
-  // Tracks whether the initial auto-select/restore has fired for the current
-  // player so we don't persist that automatic assignment back into the DB
-  // (it would overwrite a user's deliberate "off" with the first track id).
+  // Tracks whether the initial auto-select/restore has completed for the
+  // current player so programmatic restoration doesn't overwrite the DB.
   const subtitleRestoredRef = useRef(false);
+  const subtitleRestoreStartedRef = useRef(false);
 
   useEffect(() => {
     // Reset per-player: a next/prev switch recreates the player and needs a
     // fresh restore cycle.
+    let cancelled = false;
     subtitleRestoredRef.current = false;
+    subtitleRestoreStartedRef.current = false;
 
     const sub1 = player.addListener('availableSubtitleTracksChange', (payload) => {
       const tracks = payload.availableSubtitleTracks;
       setSubtitleTracks(tracks);
 
-      if (tracks.length === 0 || subtitleRestoredRef.current) return;
-      subtitleRestoredRef.current = true;
+      if (tracks.length === 0 || subtitleRestoreStartedRef.current) return;
+      subtitleRestoreStartedRef.current = true;
 
       // Restore saved choice, or fall back to first track.
       getEmbeddedSubtitleId(db, currentVideoIdRef.current)
         .then((savedId) => {
-          if (savedId !== null) {
-            // Find the saved track by id; if it no longer exists in the
-            // container, fall back to the first available track.
-            const match = tracks.find((t) => t.id === savedId) ?? tracks[0];
-            player.subtitleTrack = match;
-          } else {
-            // No saved preference — auto-select first track.
-            player.subtitleTrack = tracks[0];
-          }
+          if (cancelled) return;
+          ignoreIfReleased(() => {
+            if (savedId === EMBEDDED_SUBTITLE_OFF) {
+              player.subtitleTrack = null;
+            } else if (savedId !== null) {
+              const match = tracks.find((t) => t.id === savedId) ?? tracks[0];
+              player.subtitleTrack = match;
+            } else {
+              // No saved preference — auto-select first track.
+              player.subtitleTrack = tracks[0];
+            }
+          }, 'restoreEmbeddedSubtitle');
+          subtitleRestoredRef.current = true;
         })
         .catch(() => {
+          if (cancelled) return;
           // DB error — still auto-select so the user sees subtitles.
-          player.subtitleTrack = tracks[0];
+          ignoreIfReleased(() => {
+            player.subtitleTrack = tracks[0];
+          }, 'restoreEmbeddedSubtitleFallback');
+          subtitleRestoredRef.current = true;
         });
     });
     const sub2 = player.addListener('availableAudioTracksChange', (payload) => {
@@ -779,13 +833,11 @@ export default function PlayerScreen() {
       setActiveSubtitle(payload.subtitleTrack);
 
       // Persist every user-driven change so the choice survives a close/reopen.
-      // The initial auto-select/restore is gated above, but even if it slips
-      // through, persisting the same value is a harmless idempotent write.
       if (subtitleRestoredRef.current) {
         setEmbeddedSubtitleId(
           db,
           currentVideoIdRef.current,
-          payload.subtitleTrack?.id ?? null,
+          payload.subtitleTrack?.id ?? EMBEDDED_SUBTITLE_OFF,
           Date.now(),
         ).catch(() => {});
       }
@@ -795,6 +847,7 @@ export default function PlayerScreen() {
     });
 
     return () => {
+      cancelled = true;
       sub1.remove();
       sub2.remove();
       sub3.remove();
@@ -867,27 +920,33 @@ export default function PlayerScreen() {
 
   // ── Overlay handlers ────────────────────────────────────────────────────
   function handleTogglePlay() {
-    if (player.playing) {
-      player.pause();
-    } else {
-      if (lastDurationSecRef.current > 0 && lastPositionSecRef.current >= lastDurationSecRef.current - 0.5) {
-        player.currentTime = 0;
-        setPositionSec(0);
-        lastPositionSecRef.current = 0;
+    ignoreIfReleased(() => {
+      if (player.playing) {
+        player.pause();
+      } else {
+        if (lastDurationSecRef.current > 0 && lastPositionSecRef.current >= lastDurationSecRef.current - 0.5) {
+          player.currentTime = 0;
+          setPositionSec(0);
+          lastPositionSecRef.current = 0;
+        }
+        player.play();
       }
-      player.play();
-    }
+    }, 'handleTogglePlay');
   }
 
   function handleSeek(sec: number) {
-    player.currentTime = sec;
-    setPositionSec(sec);
-    lastPositionSecRef.current = sec;
+    ignoreIfReleased(() => {
+      player.currentTime = sec;
+      setPositionSec(sec);
+      lastPositionSecRef.current = sec;
+    }, 'handleSeek');
   }
 
   function handleCycleRate(newRate: number) {
-    player.playbackRate = newRate;
-    setRate(newRate);
+    ignoreIfReleased(() => {
+      player.playbackRate = newRate;
+      setRate(newRate);
+    }, 'handleCycleRate');
   }
 
   // ── Gesture handlers ─────────────────────────────────────────────────────
@@ -988,6 +1047,10 @@ export default function PlayerScreen() {
   );
 
   const handlePinchStart = useCallback(() => {
+    if (zoomHudTimerRef.current) {
+      clearTimeout(zoomHudTimerRef.current);
+      zoomHudTimerRef.current = null;
+    }
     pinchActiveRef.current = true;
     pinchSnapZoneRef.current = null;
     // A pinch is a zoom, never a boost: kill a boost the long-press may have
@@ -1084,6 +1147,7 @@ export default function PlayerScreen() {
         const base = st.half === 'left' ? st.brightnessStart : st.volumeStart;
         const level = clamp01(base - (translationY / height) * VERTICAL_GAIN);
         if (st.half === 'left') {
+          userAdjustedBrightnessRef.current = true;
           brightnessRef.current = level;
           Brightness.setBrightnessAsync(level).catch(() => {});
           setLevelHud({ kind: 'brightness', level });
@@ -1098,8 +1162,10 @@ export default function PlayerScreen() {
     [player],
   );
 
-  const handlePanEnd = useCallback(() => {
-    if (panRef.current.axis === 'horizontal') {
+  const handlePanEnd = useCallback((success: boolean) => {
+    const axis = panRef.current.axis;
+    panRef.current.axis = null;
+    if (success && axis === 'horizontal') {
       const target = scrubTargetRef.current;
       // Guarded like the other gesture callbacks: lifting the finger as the
       // screen unmounts would otherwise seek a released player. The HUD teardown
@@ -1118,26 +1184,30 @@ export default function PlayerScreen() {
   // Toggle between auto-rotate and locking to the CURRENT orientation (whatever
   // the device is showing right now — portrait or either landscape).
   async function handleRotate() {
-    if (orientationLocked) {
-      await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.ALL);
-      setOrientationLocked(false);
+    try {
+      if (orientationLocked) {
+        await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.ALL);
+        setOrientationLocked(false);
+        bumpGestureGen();
+        return;
+      }
+      const current = await ScreenOrientation.getOrientationAsync();
+      const O = ScreenOrientation.Orientation;
+      const L = ScreenOrientation.OrientationLock;
+      const lock =
+        current === O.LANDSCAPE_LEFT
+          ? L.LANDSCAPE_LEFT
+          : current === O.LANDSCAPE_RIGHT
+            ? L.LANDSCAPE_RIGHT
+            : current === O.PORTRAIT_DOWN
+              ? L.PORTRAIT_DOWN
+              : L.PORTRAIT_UP;
+      await ScreenOrientation.lockAsync(lock);
+      setOrientationLocked(true);
       bumpGestureGen();
-      return;
+    } catch {
+      // Orientation lock can reject in PiP or multi-window mode — ignore.
     }
-    const current = await ScreenOrientation.getOrientationAsync();
-    const O = ScreenOrientation.Orientation;
-    const L = ScreenOrientation.OrientationLock;
-    const lock =
-      current === O.LANDSCAPE_LEFT
-        ? L.LANDSCAPE_LEFT
-        : current === O.LANDSCAPE_RIGHT
-          ? L.LANDSCAPE_RIGHT
-          : current === O.PORTRAIT_DOWN
-            ? L.PORTRAIT_DOWN
-            : L.PORTRAIT_UP;
-    await ScreenOrientation.lockAsync(lock);
-    setOrientationLocked(true);
-    bumpGestureGen();
   }
 
   // ── Next / Prev handlers ─────────────────────────────────────────────────
@@ -1163,16 +1233,7 @@ export default function PlayerScreen() {
 
   // ── Scrub preview strip (lazy background generation) ─────────────────────
   const previewStrip = usePreviewStrip(videoId, uri, durationSec);
-  const previewFor = useCallback(
-    (sec: number): string | null => {
-      const { intervalSec, count, frames } = previewStrip;
-      if (count <= 0 || frames.size === 0) return null;
-      const idx = frameIndexFor(sec, intervalSec, count);
-      const near = nearestCompleted(idx, new Set(frames.keys()), count);
-      return near !== null ? frames.get(near) ?? null : null;
-    },
-    [previewStrip],
-  );
+  const previewFor = previewStrip.getFrame;
 
   // Episode label for the autoplay card ("S04E05", or '' when unparseable).
   const nextEpisodeInfo = next ? parseEpisode(next.filename) : null;
@@ -1325,9 +1386,11 @@ export default function PlayerScreen() {
                     positionSec={resumePositionSec}
                     onDismiss={() => setSnackbarVisible(false)}
                     onRestart={() => {
-                      player.currentTime = 0;
-                      setPositionSec(0);
-                      lastPositionSecRef.current = 0;
+                      ignoreIfReleased(() => {
+                        player.currentTime = 0;
+                        setPositionSec(0);
+                        lastPositionSecRef.current = 0;
+                      }, 'resumeRestart');
                     }}
                   />
                 </View>

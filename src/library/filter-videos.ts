@@ -63,22 +63,35 @@ function globToRegExp(glob: string): RegExp {
   return new RegExp(`^${translated}$`, 'i');
 }
 
+function compileNameMatcher(pattern: string): ((filename: string) => boolean) | null {
+  const p = pattern.trim();
+  if (p === '') return null;
+  if (p.includes('*') || p.includes('?')) {
+    const re = globToRegExp(p);
+    return (filename) => re.test(filename);
+  }
+  const needle = p.toLowerCase();
+  return (filename) => filename.toLowerCase().includes(needle);
+}
+
 /**
  * Case-insensitive. If the (trimmed) pattern contains * or ?, it is a glob
  * matched against the whole filename; otherwise it is a substring "contains".
  * A blank/whitespace pattern never matches (no-op safety).
  */
 export function matchesNamePattern(filename: string, pattern: string): boolean {
-  const p = pattern.trim();
-  if (p === '') return false;
-  if (p.includes('*') || p.includes('?')) return globToRegExp(p).test(filename);
-  return filename.toLowerCase().includes(p.toLowerCase());
+  const match = compileNameMatcher(pattern);
+  return match ? match(filename) : false;
 }
 
 /** Hide a video if its filename matches ANY pattern. Empty list = pass-through. */
 export function applyNameFilter(videos: LibraryVideo[], patterns: string[]): LibraryVideo[] {
   if (patterns.length === 0) return videos;
-  return videos.filter((video) => !patterns.some((p) => matchesNamePattern(video.filename, p)));
+  const matchers = patterns
+    .map(compileNameMatcher)
+    .filter((m): m is (filename: string) => boolean => m !== null);
+  if (matchers.length === 0) return videos;
+  return videos.filter((video) => !matchers.some((match) => match(video.filename)));
 }
 
 /** Hide a video whose folder is in the ignored set. Empty list = pass-through. */

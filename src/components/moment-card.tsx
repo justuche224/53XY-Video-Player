@@ -38,6 +38,8 @@ export function MomentCard({ moment, selected, missing, onPress, onLongPress }: 
             style={[styles.image, { opacity: missing ? 0.45 : 1 }]}
             contentFit="cover"
             transition={120}
+            recyclingKey={moment.id}
+            cachePolicy="memory-disk"
           />
         ) : (
           <View style={[styles.image, styles.placeholder]}>

@@ -19,16 +19,17 @@ object FrameScorer {
 
   fun score(bitmap: Bitmap): Double {
     val work = downscale(bitmap)
-    val width = work.width
-    val height = work.height
-    if (width <= 0 || height <= 0) {
-      if (work !== bitmap) work.recycle()
-      return 0.0
-    }
+    val pixels: IntArray
+    try {
+      val width = work.width
+      val height = work.height
+      if (width <= 0 || height <= 0) return 0.0
 
-    val pixels = IntArray(width * height)
-    work.getPixels(pixels, 0, width, 0, 0, width, height)
-    if (work !== bitmap) work.recycle()
+      pixels = IntArray(width * height)
+      work.getPixels(pixels, 0, width, 0, 0, width, height)
+    } finally {
+      if (work !== bitmap) work.recycle()
+    }
 
     var sum = 0.0
     var sumOfSquares = 0.0

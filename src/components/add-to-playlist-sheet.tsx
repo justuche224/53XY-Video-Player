@@ -1,6 +1,7 @@
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FlatList, KeyboardAvoidingView, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from './app-text';
 import { IconButton } from './icon-button';
@@ -18,34 +19,56 @@ export function AddToPlaylistSheet({
 }) {
   const db = useSQLiteContext();
   const { colors, radius, spacing } = useTheme();
+  const insets = useSafeAreaInsets();
   const [playlists, setPlaylists] = useState<PlaylistRow[]>([]);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
-
-  const loadPlaylists = useCallback(async () => {
-    const list = await getAllPlaylists(db);
-    setPlaylists(list);
-  }, [db]);
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
-    if (visible) {
-      loadPlaylists();
-      setCreating(false);
-      setNewName('');
-    }
-  }, [visible, loadPlaylists]);
+    if (!visible) return;
+    let cancelled = false;
+    setCreating(false);
+    setNewName('');
+    setSubmitting(false);
+    submittingRef.current = false;
+    getAllPlaylists(db)
+      .then((list) => {
+        if (!cancelled) setPlaylists(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, db]);
 
   const handleSelect = async (playlistId: string) => {
-    await addItems(db, playlistId, videoIds);
-    onClose();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      await addItems(db, playlistId, videoIds);
+      onClose();
+    } catch {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   };
 
   const handleCreate = async () => {
     const name = newName.trim();
-    if (!name) return;
-    const p = await createPlaylist(db, name);
-    await addItems(db, p.id, videoIds);
-    onClose();
+    if (!name || submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      const p = await createPlaylist(db, name);
+      await addItems(db, p.id, videoIds);
+      onClose();
+    } catch {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   };
 
   if (!visible) return null;
@@ -68,6 +91,7 @@ export function AddToPlaylistSheet({
                 borderTopLeftRadius: radius.xl,
                 borderTopRightRadius: radius.xl,
                 padding: spacing.lg,
+                paddingBottom: spacing.lg + insets.bottom,
                 maxHeight: '80%',
               },
             ]}
@@ -96,7 +120,8 @@ export function AddToPlaylistSheet({
                   onSubmitEditing={handleCreate}
                 />
                 <Pressable
-                  style={[styles.button, { backgroundColor: colors.primary }]}
+                  disabled={submitting}
+                  style={[styles.button, { backgroundColor: colors.primary, opacity: submitting ? 0.6 : 1 }]}
                   onPress={handleCreate}>
                   <AppText variant="body" style={{ color: colors.onPrimary, fontWeight: '700' }}>
                     Create & Add

@@ -1,7 +1,7 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useMemo, useState } from 'react';
-import { Alert, SectionList, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Alert, BackHandler, SectionList, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppBar } from '@/components/app-bar';
@@ -17,7 +17,7 @@ import { deleteMoments, getMoments } from '@/db/moments-repo';
 import { useLibraryData } from '@/library/library-provider';
 import { chunkMoments, filterMoments, groupMoments } from '@/moments/group-moments';
 import { pendingRestoreCount, restoreMomentsFromManifest, syncManifest } from '@/moments/moments-store';
-import { resolveMomentTarget } from '@/moments/resolve-moment-video';
+import { createVideoIndex, resolveMomentTarget } from '@/moments/resolve-moment-video';
 import { deleteFrame } from '@/moments/storage';
 import type { Moment } from '@/moments/types';
 import { shareFiles } from '@/moments/share-moments';
@@ -37,9 +37,10 @@ export default function MomentsScreen() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [restorable, setRestorable] = useState(0);
 
-  const load = useCallback(() => {
+  const load = useCallback((isCancelled?: () => boolean) => {
     getMoments(db)
       .then((loaded) => {
+        if (isCancelled?.()) return;
         setMoments(loaded);
         // A moment deleted elsewhere (e.g. the detail screen) while it was
         // part of an active selection must not linger in `selected` — that
@@ -53,12 +54,28 @@ export default function MomentsScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      load();
+      let cancelled = false;
+      load(() => cancelled);
       pendingRestoreCount(db)
-        .then(setRestorable)
+        .then((n) => {
+          if (!cancelled) setRestorable(n);
+        })
         .catch((e) => console.warn('[moments] could not check for a backup:', e));
+      return () => {
+        cancelled = true;
+      };
     }, [db, load]),
   );
+
+  // Hardware back clears selection mode before exiting the tab.
+  useEffect(() => {
+    if (selected.size === 0) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setSelected(new Set());
+      return true;
+    });
+    return () => sub.remove();
+  }, [selected.size]);
 
   const sections = useMemo(
     () =>
@@ -71,9 +88,10 @@ export default function MomentsScreen() {
 
   // A moment whose file is gone still renders — only playback is disabled.
   const missingIds = useMemo(() => {
+    const index = createVideoIndex(videos);
     const out = new Set<string>();
     for (const m of moments) {
-      if (resolveMomentTarget(m, videos).kind === 'missing') out.add(m.id);
+      if (resolveMomentTarget(m, index).kind === 'missing') out.add(m.id);
     }
     return out;
   }, [moments, videos]);
@@ -125,7 +143,13 @@ export default function MomentsScreen() {
               const remaining = await getMoments(db);
               setMoments(remaining);
               clearSelection();
-              await syncManifest(db);
+              // Manifest sync is best-effort after DB + frames are deleted so a
+              // storage hiccup doesn't misreport a completed deletion as failed.
+              try {
+                await syncManifest(db);
+              } catch (syncErr) {
+                console.warn('[moments] deleted moments but could not rewrite manifest:', syncErr);
+              }
             } catch (e) {
               console.warn('[moments] failed to delete moments:', e);
               Alert.alert('Delete failed', 'Something went wrong deleting these moments. Please try again.');

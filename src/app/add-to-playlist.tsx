@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { FlashList } from '@shopify/flash-list';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Screen } from '@/components/screen';
@@ -30,25 +30,37 @@ export default function AddToPlaylistScreen() {
   const [existingIds, setExistingIds] = useState<Set<string>>(new Set());
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
+  const savingRef = useRef(false);
 
   useEffect(() => {
-    if (!playlistId) return;
-    getPlaylistItems(db, playlistId).then((rows) => {
-      const ids = new Set(rows.map((r) => r.videoId));
-      setExistingIds(ids);
-      setSelectedIds(new Set(ids));
+    if (!playlistId) {
       setLoading(false);
-    });
+      return;
+    }
+    let cancelled = false;
+    getPlaylistItems(db, playlistId)
+      .then((rows) => {
+        if (cancelled) return;
+        const ids = new Set(rows.map((r) => r.videoId));
+        setExistingIds(ids);
+        setSelectedIds(new Set(ids));
+        setLoading(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [db, playlistId]);
 
+  const filteredVideos = useMemo(() => applyFilters(videos, filter), [videos, filter]);
+
   const visibleVideos = useMemo(() => {
-    let filtered = applyFilters(videos, filter);
-    if (query) {
-      const q = query.toLowerCase();
-      filtered = filtered.filter((v) => v.filename.toLowerCase().includes(q));
-    }
-    return filtered;
-  }, [videos, filter, query]);
+    if (!query) return filteredVideos;
+    const q = query.toLowerCase();
+    return filteredVideos.filter((v) => v.filename.toLowerCase().includes(q));
+  }, [filteredVideos, query]);
 
   const toggleVideo = useCallback((videoId: string) => {
     setSelectedIds((prev) => {
@@ -60,18 +72,22 @@ export default function AddToPlaylistScreen() {
   }, []);
 
   const handleDone = async () => {
-    if (!playlistId) return;
+    if (!playlistId || savingRef.current) return;
+    savingRef.current = true;
+    try {
+      const toAdd = Array.from(selectedIds).filter((id) => !existingIds.has(id));
+      const toRemove = Array.from(existingIds).filter((id) => !selectedIds.has(id));
 
-    const toAdd = Array.from(selectedIds).filter((id) => !existingIds.has(id));
-    const toRemove = Array.from(existingIds).filter((id) => !selectedIds.has(id));
-
-    if (toAdd.length > 0) {
-      await addItems(db, playlistId, toAdd);
+      if (toAdd.length > 0) {
+        await addItems(db, playlistId, toAdd);
+      }
+      for (const id of toRemove) {
+        await removeItem(db, playlistId, id);
+      }
+      router.back();
+    } catch {
+      savingRef.current = false;
     }
-    for (const id of toRemove) {
-      await removeItem(db, playlistId, id);
-    }
-    router.back();
   };
 
   const addedCount = Array.from(selectedIds).filter((id) => !existingIds.has(id)).length;
@@ -111,7 +127,7 @@ export default function AddToPlaylistScreen() {
             </Text>
             {item.durationMs ? (
               <Text style={{ color: colors.onSurfaceVariant ?? '#888', fontSize: 12, marginTop: 4 }}>
-                {formatTime(item.durationMs)}
+                {formatTime(item.durationMs / 1000)}
               </Text>
             ) : null}
           </View>

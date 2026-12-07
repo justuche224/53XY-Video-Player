@@ -10,7 +10,6 @@ import {
   Text,
   TextInput,
   View,
-  Pressable,
 } from 'react-native';
 
 import { AppBar } from '@/components/app-bar';
@@ -46,22 +45,33 @@ export default function PlaylistsScreen() {
 
   const videosById = useMemo(() => new Map(videos.map((v) => [v.id, v])), [videos]);
 
-  const loadData = useCallback(async () => {
-    const rows = await getAllPlaylists(db);
-    setPlaylists(rows);
+  const loadData = useCallback(async (isCancelled?: () => boolean) => {
+    try {
+      const rows = await getAllPlaylists(db);
+      if (isCancelled?.()) return;
 
-    const vMap = new Map<string, LibraryVideo[]>();
-    for (const row of rows) {
-      const items = await getPlaylistItems(db, row.id);
-      const resolved = resolvePlaylistItems(items, videosById);
-      vMap.set(row.id, resolved);
+      const entries = await Promise.all(
+        rows.map(async (row) => {
+          const items = await getPlaylistItems(db, row.id);
+          return [row.id, resolvePlaylistItems(items, videosById)] as const;
+        }),
+      );
+      if (isCancelled?.()) return;
+
+      setPlaylists(rows);
+      setPlaylistVideos(new Map(entries));
+    } catch {
+      // Ignore transient DB errors on unmount.
     }
-    setPlaylistVideos(vMap);
   }, [db, videosById]);
 
   useFocusEffect(
     useCallback(() => {
-      loadData();
+      let cancelled = false;
+      void loadData(() => cancelled);
+      return () => {
+        cancelled = true;
+      };
     }, [loadData]),
   );
 
@@ -104,6 +114,7 @@ export default function PlaylistsScreen() {
       <FlashList
         data={playlists}
         keyExtractor={(p) => p.id}
+        extraData={playlistVideos}
         renderItem={({ item }) => (
           <PlaylistRow
             playlist={item}
@@ -126,7 +137,11 @@ export default function PlaylistsScreen() {
         contentContainerStyle={{ paddingBottom: TAB_BAR_CLEARANCE }}
       />
 
-      <Modal transparent visible={promptVisible} animationType="fade">
+      <Modal
+        transparent
+        visible={promptVisible}
+        animationType="fade"
+        onRequestClose={() => setPromptVisible(false)}>
         <View style={[styles.modalOverlay, { backgroundColor: 'rgba(0,0,0,0.5)' }]}>
           <View style={[styles.modalContent, { backgroundColor: colors.surface, borderRadius: radius.lg }]}>
             <Text style={{ color: colors.onSurface, fontSize: 18, fontWeight: '600', marginBottom: 16 }}>

@@ -10,12 +10,17 @@ function byTitle(a: Group, b: Group): number {
 }
 
 function sortEpisodes(items: LibraryVideo[]): void {
+  const parsed = new Map<string, { season: number; episode: number }>();
+  for (const item of items) {
+    const ep = parseEpisode(item.filename);
+    parsed.set(item.id, { season: ep.season ?? INF, episode: ep.episode ?? INF });
+  }
   items.sort((a, b) => {
-    const ea = parseEpisode(a.filename);
-    const eb = parseEpisode(b.filename);
+    const ea = parsed.get(a.id)!;
+    const eb = parsed.get(b.id)!;
     return (
-      (ea.season ?? INF) - (eb.season ?? INF) ||
-      (ea.episode ?? INF) - (eb.episode ?? INF) ||
+      ea.season - eb.season ||
+      ea.episode - eb.episode ||
       a.filename.localeCompare(b.filename)
     );
   });

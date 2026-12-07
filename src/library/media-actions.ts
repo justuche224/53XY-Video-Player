@@ -44,7 +44,7 @@ export async function deleteVideos(
         style: 'destructive',
         onPress: async () => {
           try {
-            const { granted } = await MediaLibrary.requestPermissionsAsync();
+            const { granted } = await MediaLibrary.requestPermissionsAsync(false, ['video']);
             if (!granted) {
               Alert.alert('Permission required', 'Need permission to delete files.');
               return;

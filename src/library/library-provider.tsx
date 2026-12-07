@@ -14,6 +14,7 @@ import { deleteProgressByIds } from '@/db/progress-repo';
 import { getManualGroupsMap } from '@/db/manual-groups-repo';
 import { deletePreviewFramesByIds } from '@/db/preview-frames-repo';
 import { scanVideos } from '@/media/media-scanner';
+import { deleteThumbnailsByIds } from '@/media/thumbnails';
 import { useMediaAccess } from '@/permissions/media-access-provider';
 import { applyFilters } from './filter-videos';
 import { useFilterSettings } from './filter-settings';
@@ -121,21 +122,26 @@ export function LibraryProvider({
           setNeedsPermission(false);
           setPermDenied(true);
         }
+        setRefreshing(false);
         return;
       }
       setPermDenied(false);
       setNeedsPermission(false);
+      setError(undefined);
       setRefreshing(true);
       try {
         const scanned = await scanVideos();
+        if (cancelled) return;
         const scannedIds = new Set(scanned.map((v) => v.id));
         const existing = await getAllVideos(db);
+        if (cancelled) return;
         const removed = existing.filter((v) => !scannedIds.has(v.id)).map((v) => v.id);
         await upsertVideos(db, scanned);
         if (removed.length) {
           await deleteVideosByIds(db, removed);
           await deleteProgressByIds(db, removed);
           await deletePreviewFramesByIds(db, removed);
+          deleteThumbnailsByIds(removed);
           // manual_groups cascades on delete
         }
         const [all, mg] = await Promise.all([getAllVideos(db), getManualGroupsMap(db)]);
@@ -167,10 +173,13 @@ export function LibraryProvider({
           ? 'ready'
           : 'loading';
 
+  const value = useMemo(
+    () => ({ videos, manualGroups, groupsByName, groupsByFolder, status, refreshing, error, reload }),
+    [videos, manualGroups, groupsByName, groupsByFolder, status, refreshing, error, reload],
+  );
+
   return (
-    <LibraryContext.Provider
-      value={{ videos, manualGroups, groupsByName, groupsByFolder, status, refreshing, error, reload }}
-    >
+    <LibraryContext.Provider value={value}>
       {children}
     </LibraryContext.Provider>
   );

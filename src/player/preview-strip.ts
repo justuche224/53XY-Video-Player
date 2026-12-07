@@ -44,7 +44,7 @@ export function frameIndexFor(targetSec: number, intervalSec: number, count: num
  */
 export function nearestCompleted(
   idx: number,
-  completed: ReadonlySet<number>,
+  completed: { has(index: number): boolean },
   count: number,
 ): number | null {
   for (let d = 0; d <= PREVIEW_MAX_SLOT_DISTANCE; d++) {

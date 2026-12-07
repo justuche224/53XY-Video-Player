@@ -27,15 +27,40 @@ function durationsAgree(a: number | null, b: number | null): boolean {
  * cheap second signal that rules that out. Recovering a *renamed* file would
  * need content hashing, which is not worth reading whole files for.
  */
-export function resolveMomentTarget(moment: Moment, videos: LibraryVideo[]): MomentTarget {
+export interface VideoIndex {
+  byId: Map<string, LibraryVideo>;
+  byFilename: Map<string, LibraryVideo[]>;
+}
+
+/** Build O(1) lookup maps for batch moment resolution (avoids O(M * V) scans). */
+export function createVideoIndex(videos: LibraryVideo[]): VideoIndex {
+  const byId = new Map<string, LibraryVideo>();
+  const byFilename = new Map<string, LibraryVideo[]>();
+  for (const v of videos) {
+    byId.set(v.id, v);
+    const list = byFilename.get(v.filename);
+    if (list) list.push(v);
+    else byFilename.set(v.filename, [v]);
+  }
+  return { byId, byFilename };
+}
+
+export function resolveMomentTarget(
+  moment: Moment,
+  videosOrIndex: LibraryVideo[] | VideoIndex,
+): MomentTarget {
+  const isIndex = !Array.isArray(videosOrIndex);
   if (moment.videoId !== null) {
-    const exact = videos.find((v) => v.id === moment.videoId);
+    const exact = isIndex
+      ? videosOrIndex.byId.get(moment.videoId)
+      : videosOrIndex.find((v) => v.id === moment.videoId);
     if (exact) return { kind: 'exact', video: exact };
   }
 
-  const candidates = videos.filter(
-    (v) => v.filename === moment.filename && durationsAgree(v.durationMs, moment.durationMs),
-  );
+  const sameName = isIndex
+    ? (videosOrIndex.byFilename.get(moment.filename) ?? [])
+    : videosOrIndex.filter((v) => v.filename === moment.filename);
+  const candidates = sameName.filter((v) => durationsAgree(v.durationMs, moment.durationMs));
   if (candidates.length === 0) return { kind: 'missing' };
 
   // Several files can share a basename across folders; the closest duration is

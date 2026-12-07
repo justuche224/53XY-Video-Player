@@ -25,15 +25,28 @@ export default function HistoryScreen() {
   const [rows, setRows] = useState<HistoryRowData[]>([]);
   const [query, setQuery] = useState('');
 
-  const load = useCallback(() => {
-    getHistory(db).then(setRows);
-  }, [db]);
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+      getHistory(db)
+        .then((data) => {
+          if (!cancelled) setRows(data);
+        })
+        .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
+    }, [db]),
+  );
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  const assembled = useMemo(
+    () => assembleHistory(rows, videos, Date.now()),
+    [rows, videos],
+  );
 
   const sections = useMemo(
-    () => filterHistory(assembleHistory(rows, videos, Date.now()), query),
-    [rows, videos, query],
+    () => filterHistory(assembled, query),
+    [assembled, query],
   );
 
   const onRemove = useCallback(

@@ -1,5 +1,8 @@
+import { useEffect, useRef } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { Swipeable } from 'react-native-gesture-handler';
+import ReanimatedSwipeable, {
+  type SwipeableMethods,
+} from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { Ionicons } from '@expo/vector-icons';
 
 import { MediaRow } from './media-row';
@@ -29,6 +32,13 @@ export function PlaylistItemRow({
   canMoveDown?: boolean;
 }) {
   const { colors, icon } = useTheme();
+  const swipeableRef = useRef<SwipeableMethods | null>(null);
+
+  // Close swipe state when FlashList recycles this cell for a different video.
+  useEffect(() => {
+    swipeableRef.current?.close();
+  }, [video.id]);
+
   const handle = (
     <View style={styles.reorder}>
       <Pressable onPress={onMoveUp} disabled={!canMoveUp} hitSlop={6} style={{ opacity: canMoveUp ? 1 : 0.25 }}>
@@ -39,25 +49,38 @@ export function PlaylistItemRow({
       </Pressable>
     </View>
   );
+
+  const row = (
+    <MediaRow
+      thumbnail={<VideoThumbnail video={video} style={styles.fill} />}
+      title={video.filename}
+      percent={percent}
+      watched={watched}
+      durationMs={video.durationMs}
+      onPress={onPress}
+      trailing={handle}
+    />
+  );
+
+  if (!onRemove) return row;
+
   return (
-    <Swipeable
+    <ReanimatedSwipeable
+      ref={swipeableRef}
       overshootRight={false}
       renderRightActions={() => (
-        <Pressable onPress={onRemove} style={[styles.remove, { backgroundColor: colors.error ?? '#B00020' }]}>
+        <Pressable
+          onPress={() => {
+            swipeableRef.current?.close();
+            onRemove();
+          }}
+          style={[styles.remove, { backgroundColor: colors.error ?? '#B00020' }]}>
           <Ionicons name="trash-outline" size={icon.md} color={colors.onError ?? '#fff'} />
         </Pressable>
       )}
     >
-      <MediaRow
-        thumbnail={<VideoThumbnail video={video} style={styles.fill} />}
-        title={video.filename}
-        percent={percent}
-        watched={watched}
-        durationMs={video.durationMs}
-        onPress={onPress}
-        trailing={handle}
-      />
-    </Swipeable>
+      {row}
+    </ReanimatedSwipeable>
   );
 }
 

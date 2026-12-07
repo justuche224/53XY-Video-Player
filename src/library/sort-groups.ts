@@ -38,10 +38,6 @@ export const DEFAULT_DIR: Record<SortKey, SortDir> = {
   dateModified: 'desc',
 };
 
-function byTitleAsc(a: Group, b: Group): number {
-  return a.title.toLowerCase().localeCompare(b.title.toLowerCase());
-}
-
 /**
  * Return a NEW array of groups ordered by the spec. Unknown (null) dates sort
  * last in both directions; equal primary values break by title A→Z.
@@ -49,21 +45,37 @@ function byTitleAsc(a: Group, b: Group): number {
 export function sortGroups(groups: Group[], spec: SortSpec): Group[] {
   const { key, dir } = spec;
   const sign = dir === 'asc' ? 1 : -1;
-  return [...groups].sort((a, b) => {
+  const field = key === 'dateAdded' ? 'createdAt' : 'modifiedAt';
+
+  // Schwartzian transform: compute each group's duration/max-date and lowercase
+  // title once instead of scanning group.items on every comparator call.
+  const decorated = groups.map((group) => ({
+    group,
+    titleLower: group.title.toLowerCase(),
+    primary:
+      key === 'name'
+        ? 0
+        : key === 'length'
+          ? groupLengthMs(group)
+          : groupDate(group, field),
+  }));
+
+  decorated.sort((a, b) => {
     let cmp = 0;
     if (key === 'name') {
-      cmp = sign * byTitleAsc(a, b);
+      cmp = sign * a.titleLower.localeCompare(b.titleLower);
     } else if (key === 'length') {
-      cmp = sign * (groupLengthMs(a) - groupLengthMs(b));
+      cmp = sign * ((a.primary as number) - (b.primary as number));
     } else {
-      const field = key === 'dateAdded' ? 'createdAt' : 'modifiedAt';
-      const da = groupDate(a, field);
-      const db = groupDate(b, field);
+      const da = a.primary;
+      const db = b.primary;
       if (da == null && db == null) cmp = 0;
       else if (da == null) return 1; // a unknown → after b
       else if (db == null) return -1; // b unknown → after a
       else cmp = sign * (da - db);
     }
-    return cmp !== 0 ? cmp : byTitleAsc(a, b);
+    return cmp !== 0 ? cmp : a.titleLower.localeCompare(b.titleLower);
   });
+
+  return decorated.map((d) => d.group);
 }

@@ -1,4 +1,7 @@
 export function pLimit(concurrency: number) {
+  if (!Number.isInteger(concurrency) || concurrency < 1) {
+    throw new RangeError(`pLimit concurrency must be a positive integer, got ${concurrency}`);
+  }
   let active = 0;
   const queue: (() => void)[] = [];
   const next = () => {
@@ -9,7 +12,7 @@ export function pLimit(concurrency: number) {
     return new Promise<T>((resolve, reject) => {
       const start = () => {
         active++;
-        fn().then(resolve, reject).finally(next);
+        Promise.resolve().then(fn).then(resolve, reject).finally(next);
       };
       if (active < concurrency) start();
       else queue.push(start);

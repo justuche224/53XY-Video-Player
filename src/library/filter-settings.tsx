@@ -1,5 +1,5 @@
 import { useSQLiteContext } from 'expo-sqlite';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { getSetting, setSetting } from '@/db/settings-repo';
 import { EMPTY_FILTER, type LibraryFilter } from './filter-videos';
@@ -68,41 +68,72 @@ export function FilterSettingsProvider({ children }: { children: ReactNode }) {
     };
   }, [db]);
 
-  const persistMs = (key: string, ms: number | null) =>
-    void setSetting(db, key, ms == null ? '' : String(ms));
-  const persistArr = (key: string, arr: string[]) => void setSetting(db, key, JSON.stringify(arr));
+  const persistMs = useCallback(
+    (key: string, ms: number | null) => void setSetting(db, key, ms == null ? '' : String(ms)),
+    [db],
+  );
+  const persistArr = useCallback(
+    (key: string, arr: string[]) => void setSetting(db, key, JSON.stringify(arr)),
+    [db],
+  );
 
-  const setMin = (ms: number | null) => {
-    setFilter((f) => ({ ...f, minDurationMs: ms }));
-    persistMs(MIN_KEY, ms);
-  };
-  const setMax = (ms: number | null) => {
-    setFilter((f) => ({ ...f, maxDurationMs: ms }));
-    persistMs(MAX_KEY, ms);
-  };
-  const addNamePattern = (pattern: string) => {
-    const p = pattern.trim();
-    if (p === '' || filter.namePatterns.includes(p)) return;
-    const next = [...filter.namePatterns, p];
-    setFilter((f) => ({ ...f, namePatterns: next }));
-    persistArr(NAME_KEY, next);
-  };
-  const removeNamePattern = (pattern: string) => {
-    const next = filter.namePatterns.filter((x) => x !== pattern);
-    setFilter((f) => ({ ...f, namePatterns: next }));
-    persistArr(NAME_KEY, next);
-  };
-  const toggleFolder = (path: string) => {
-    const next = filter.ignoredFolders.includes(path)
-      ? filter.ignoredFolders.filter((x) => x !== path)
-      : [...filter.ignoredFolders, path];
-    setFilter((f) => ({ ...f, ignoredFolders: next }));
-    persistArr(FOLDERS_KEY, next);
-  };
+  const setMin = useCallback(
+    (ms: number | null) => {
+      setFilter((f) => ({ ...f, minDurationMs: ms }));
+      persistMs(MIN_KEY, ms);
+    },
+    [persistMs],
+  );
+  const setMax = useCallback(
+    (ms: number | null) => {
+      setFilter((f) => ({ ...f, maxDurationMs: ms }));
+      persistMs(MAX_KEY, ms);
+    },
+    [persistMs],
+  );
+  const addNamePattern = useCallback(
+    (pattern: string) => {
+      const p = pattern.trim();
+      if (p === '') return;
+      setFilter((f) => {
+        if (f.namePatterns.includes(p)) return f;
+        const next = [...f.namePatterns, p];
+        persistArr(NAME_KEY, next);
+        return { ...f, namePatterns: next };
+      });
+    },
+    [persistArr],
+  );
+  const removeNamePattern = useCallback(
+    (pattern: string) => {
+      setFilter((f) => {
+        const next = f.namePatterns.filter((x) => x !== pattern);
+        persistArr(NAME_KEY, next);
+        return { ...f, namePatterns: next };
+      });
+    },
+    [persistArr],
+  );
+  const toggleFolder = useCallback(
+    (path: string) => {
+      setFilter((f) => {
+        const next = f.ignoredFolders.includes(path)
+          ? f.ignoredFolders.filter((x) => x !== path)
+          : [...f.ignoredFolders, path];
+        persistArr(FOLDERS_KEY, next);
+        return { ...f, ignoredFolders: next };
+      });
+    },
+    [persistArr],
+  );
+
+  const value = useMemo(
+    () => ({ filter, setMin, setMax, addNamePattern, removeNamePattern, toggleFolder }),
+    [filter, setMin, setMax, addNamePattern, removeNamePattern, toggleFolder],
+  );
 
   return (
-    <FilterSettingsContext.Provider
-      value={{ filter, setMin, setMax, addNamePattern, removeNamePattern, toggleFolder }}>
+    <FilterSettingsContext.Provider value={value}>
       {children}
     </FilterSettingsContext.Provider>
   );

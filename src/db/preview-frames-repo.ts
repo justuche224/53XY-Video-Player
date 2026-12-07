@@ -40,11 +40,23 @@ export async function insertPreviewFrame(
   );
 }
 
+const DELETE_CHUNK_SIZE = 500;
+
 export async function deletePreviewFramesByIds(
   db: SQLiteDatabase,
   ids: string[],
 ): Promise<void> {
   if (ids.length === 0) return;
-  const placeholders = ids.map(() => '?').join(',');
-  await db.runAsync(`DELETE FROM preview_frames WHERE video_id IN (${placeholders})`, ids);
+  const runChunks = async () => {
+    for (let i = 0; i < ids.length; i += DELETE_CHUNK_SIZE) {
+      const chunk = ids.slice(i, i + DELETE_CHUNK_SIZE);
+      const placeholders = chunk.map(() => '?').join(',');
+      await db.runAsync(`DELETE FROM preview_frames WHERE video_id IN (${placeholders})`, chunk);
+    }
+  };
+  if (ids.length <= DELETE_CHUNK_SIZE) {
+    await runChunks();
+  } else {
+    await db.withTransactionAsync(runChunks);
+  }
 }

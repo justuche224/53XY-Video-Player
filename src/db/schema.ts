@@ -140,6 +140,10 @@ export const MIGRATIONS: Migration[] = [
     version: 12,
     up: `ALTER TABLE watch_progress ADD COLUMN embedded_subtitle_id TEXT;`,
   },
+  {
+    version: 13,
+    up: `CREATE INDEX IF NOT EXISTS idx_pi_video ON playlist_items(video_id);`,
+  },
 ];
 
-export const LATEST_VERSION = 12;
+export const LATEST_VERSION = 13;

@@ -1,4 +1,5 @@
 import { Modal, Pressable, StyleSheet, Text } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DEFAULT_DIR, SORT_KEYS, SORT_LABELS, type SortDir, type SortKey } from '@/library/sort-groups';
 import { useTheme } from '@/theme/theme-provider';
@@ -17,6 +18,7 @@ export function SortSheet({
   onClose: () => void;
 }) {
   const { colors, radius, spacing } = useTheme();
+  const insets = useSafeAreaInsets();
 
   // Tapping the active key flips direction; tapping another selects its default. Closes either way.
   const choose = (k: SortKey) => {
@@ -36,6 +38,7 @@ export function SortSheet({
               borderTopLeftRadius: radius.xl,
               borderTopRightRadius: radius.xl,
               padding: spacing.lg,
+              paddingBottom: spacing.lg + insets.bottom,
             },
           ]}
           onPress={() => {}}>

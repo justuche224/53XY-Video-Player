@@ -14,13 +14,13 @@ export default function HiddenFoldersScreen() {
   const router = useRouter();
   const { spacing } = useTheme();
   const { filter, toggleFolder } = useFilterSettings();
-  const { videos: allVideos, manualGroups } = useLibraryData();
+  const { videos: allVideos } = useLibraryData();
   const folderEntries = useMemo<FolderEntry[]>(
     () =>
-      groupByFolder(allVideos, manualGroups)
+      groupByFolder(allVideos, new Map())
         .map((g) => ({ path: g.key, name: g.title, count: g.count }))
         .sort((a, b) => a.name.localeCompare(b.name)),
-    [allVideos, manualGroups],
+    [allVideos],
   );
 
   return (

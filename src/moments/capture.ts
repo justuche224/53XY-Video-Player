@@ -33,6 +33,8 @@ export interface CaptureDeps {
   insert: (moment: Moment) => Promise<void>;
   /** Rewrites moments.json from the current table. */
   syncManifest: () => Promise<void>;
+  /** Best-effort cleanup if the DB insert fails after a frame was grabbed. */
+  deleteFrame?: (frameUri: string | null) => void;
   momentsDir: string;
   now: () => number;
   newId: () => string;
@@ -81,7 +83,12 @@ export async function captureMoment(
     durationMs: video.durationMs,
   };
 
-  await deps.insert(moment);
+  try {
+    await deps.insert(moment);
+  } catch (error) {
+    if (frameUri) deps.deleteFrame?.(frameUri);
+    throw error;
+  }
 
   // The row is already durable in SQLite, so a manifest failure must not turn
   // a successful capture into an error the user sees. The next capture or note

@@ -1,5 +1,5 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
@@ -40,9 +40,17 @@ export default function OnboardingScreen() {
   const slide = SLIDES[index];
   const last = isLastSlide(index, SLIDES.length);
 
+  const finishingRef = useRef(false);
+
   const finish = useCallback(async () => {
-    await complete();
-    router.replace('/(tabs)');
+    if (finishingRef.current) return;
+    finishingRef.current = true;
+    try {
+      await complete();
+      router.replace('/(tabs)');
+    } catch {
+      finishingRef.current = false;
+    }
   }, [complete, router]);
 
   const advance = useCallback(() => {

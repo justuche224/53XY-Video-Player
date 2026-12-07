@@ -1,6 +1,8 @@
-import { memo } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { Pressable, StyleSheet } from 'react-native';
-import { Swipeable } from 'react-native-gesture-handler';
+import ReanimatedSwipeable, {
+  type SwipeableMethods,
+} from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { Ionicons } from '@expo/vector-icons';
 
 import { MediaRow } from './media-row';
@@ -22,11 +24,23 @@ export const HistoryRow = memo(function HistoryRow({
   onRemove: () => void;
 }) {
   const { colors, icon } = useTheme();
+  const swipeableRef = useRef<SwipeableMethods | null>(null);
+
+  useEffect(() => {
+    swipeableRef.current?.close();
+  }, [video.id]);
+
   return (
-    <Swipeable
+    <ReanimatedSwipeable
+      ref={swipeableRef}
       overshootRight={false}
       renderRightActions={() => (
-        <Pressable onPress={onRemove} style={[styles.remove, { backgroundColor: colors.error ?? '#B00020' }]}>
+        <Pressable
+          onPress={() => {
+            swipeableRef.current?.close();
+            onRemove();
+          }}
+          style={[styles.remove, { backgroundColor: colors.error ?? '#B00020' }]}>
           <Ionicons name="trash-outline" size={icon.md} color={colors.onError ?? '#fff'} />
         </Pressable>
       )}
@@ -40,7 +54,7 @@ export const HistoryRow = memo(function HistoryRow({
         durationMs={video.durationMs}
         onPress={onPress}
       />
-    </Swipeable>
+    </ReanimatedSwipeable>
   );
 });
 

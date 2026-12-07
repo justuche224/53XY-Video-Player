@@ -22,9 +22,12 @@ export async function setManualGroup(
 
   await db.withTransactionAsync(async () => {
     if (groupName === null) {
-      // Remove overrides
-      const placeholders = videoIds.map(() => '?').join(',');
-      await db.runAsync(`DELETE FROM manual_groups WHERE video_id IN (${placeholders})`, videoIds);
+      // Remove overrides in chunks to stay under SQLITE_MAX_VARIABLE_NUMBER.
+      for (let i = 0; i < videoIds.length; i += 500) {
+        const chunk = videoIds.slice(i, i + 500);
+        const placeholders = chunk.map(() => '?').join(',');
+        await db.runAsync(`DELETE FROM manual_groups WHERE video_id IN (${placeholders})`, chunk);
+      }
     } else {
       // Upsert overrides
       for (const id of videoIds) {

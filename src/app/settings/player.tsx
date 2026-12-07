@@ -1,7 +1,7 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
-import { Alert, Pressable, ToastAndroid, View } from 'react-native';
+import { Alert, Pressable, ScrollView, ToastAndroid, View } from 'react-native';
 
 import { AppBar } from '@/components/app-bar';
 import { AppText } from '@/components/app-text';
@@ -40,13 +40,16 @@ export default function PlayerSettingsScreen() {
 
   const [stats, setStats] = useState({ count: 0, bytes: 0, restorable: 0 });
 
-  const loadStats = useCallback(async () => {
+  const loadStats = useCallback(async (isCancelled?: () => boolean) => {
     try {
       const all = await getMoments(db);
+      if (isCancelled?.()) return;
+      const restorable = await pendingRestoreCount(db);
+      if (isCancelled?.()) return;
       setStats({
         count: all.length,
         bytes: frameBytes(all),
-        restorable: await pendingRestoreCount(db),
+        restorable,
       });
     } catch (e) {
       console.warn('[moments] could not load store statistics:', e);
@@ -58,9 +61,13 @@ export default function PlayerSettingsScreen() {
   // the player, where the same re-probe also happens.
   useFocusEffect(
     useCallback(() => {
+      let cancelled = false;
       if (!momentsDirIsShared()) invalidateMomentsDir();
       setMomentsShared(momentsDirIsShared());
-      void loadStats();
+      void loadStats(() => cancelled);
+      return () => {
+        cancelled = true;
+      };
     }, [loadStats]),
   );
 
@@ -105,7 +112,10 @@ export default function PlayerSettingsScreen() {
   return (
     <Screen style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.lg }}>
       <AppBar title="Player" variant="detail" onBack={() => router.back()} />
-      <View style={{ gap: spacing.lg }}>
+      <ScrollView
+        contentContainerStyle={{ gap: spacing.lg, paddingBottom: spacing.xl * 2 }}
+        bounces
+        overScrollMode="always">
         <SettingsGroup insetDividers={false}>
           <SettingSwitch label="Play video in background" value={backgroundPlay} onValueChange={setBackgroundPlay} />
           <SettingSwitch label="Picture in Picture" value={pictureInPicture} onValueChange={setPictureInPicture} />
@@ -180,7 +190,7 @@ export default function PlayerSettingsScreen() {
             </View>
           </View>
         </SettingsGroup>
-      </View>
+      </ScrollView>
     </Screen>
   );
 }

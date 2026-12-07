@@ -1,16 +1,37 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { File } from 'expo-file-system';
+import { Directory, File } from 'expo-file-system';
 
-import { deleteMoments, getMoments, insertMoment } from '@/db/moments-repo';
+import { deleteMoments, getMoments, insertMomentsIgnore } from '@/db/moments-repo';
+import { pLimit } from '@/lib/p-limit';
+import { normalizeDirUri } from './moments-dir';
 import { mergeManifest, missingFromDb } from './restore-moments';
 import { deleteFrame, ensureMomentsDir, readManifest, writeManifest } from './storage';
 
-function frameExists(uri: string): boolean {
+const manifestQueue = pLimit(1);
+
+function makeFrameExists(dir: string): (uri: string) => boolean {
+  const normalizedDir = normalizeDirUri(dir);
+  let knownUris: Set<string> | null = null;
   try {
-    return new File(uri).exists;
+    const entries = new Directory(dir).list();
+    knownUris = new Set(entries.map((entry) => normalizeDirUri(entry.uri)));
   } catch {
-    return false;
+    knownUris = null;
   }
+
+  return (uri: string): boolean => {
+    if (knownUris) {
+      const normalized = normalizeDirUri(uri);
+      if (normalized.startsWith(`${normalizedDir}/`) && !normalized.slice(normalizedDir.length + 1).includes('/')) {
+        return knownUris.has(normalized);
+      }
+    }
+    try {
+      return new File(uri).exists;
+    } catch {
+      return false;
+    }
+  };
 }
 
 /**
@@ -28,11 +49,13 @@ function frameExists(uri: string): boolean {
  * `clearAllMoments` is the deliberate exception: it is an explicit "delete
  * everything" and writes `[]` directly.
  */
-export async function syncManifest(db: SQLiteDatabase): Promise<void> {
-  const dir = ensureMomentsDir();
-  const dbMoments = await getMoments(db);
-  const manifestMoments = readManifest(dir);
-  writeManifest(dir, mergeManifest(dbMoments, manifestMoments, frameExists));
+export function syncManifest(db: SQLiteDatabase): Promise<void> {
+  return manifestQueue(async () => {
+    const dir = ensureMomentsDir();
+    const dbMoments = await getMoments(db);
+    const manifestMoments = readManifest(dir);
+    writeManifest(dir, mergeManifest(dbMoments, manifestMoments, makeFrameExists(dir)));
+  });
 }
 
 /**
@@ -44,8 +67,9 @@ export async function syncManifest(db: SQLiteDatabase): Promise<void> {
  */
 export async function pendingRestoreCount(db: SQLiteDatabase): Promise<number> {
   try {
+    const dir = ensureMomentsDir();
     const existing = await getMoments(db);
-    return missingFromDb(readManifest(ensureMomentsDir()), existing, frameExists).length;
+    return missingFromDb(readManifest(dir), existing, makeFrameExists(dir)).length;
   } catch (e) {
     console.warn('[moments] could not check for a restorable manifest:', e);
     return 0;
@@ -62,23 +86,24 @@ export async function pendingRestoreCount(db: SQLiteDatabase): Promise<number> {
  * would destroy the very row `pendingRestoreCount` is now happy to restore
  * alongside.
  */
-export async function restoreMomentsFromManifest(db: SQLiteDatabase): Promise<number> {
-  const existing = await getMoments(db);
-  const missing = missingFromDb(readManifest(ensureMomentsDir()), existing, frameExists);
-  if (missing.length === 0) return 0;
+export function restoreMomentsFromManifest(db: SQLiteDatabase): Promise<number> {
+  return manifestQueue(async () => {
+    const dir = ensureMomentsDir();
+    const existing = await getMoments(db);
+    const missing = missingFromDb(readManifest(dir), existing, makeFrameExists(dir));
+    if (missing.length === 0) return 0;
 
-  for (const moment of missing) {
-    await insertMoment(db, moment);
-  }
+    await insertMomentsIgnore(db, missing);
 
-  // Rewrite from the resulting database state, so the manifest stops
-  // advertising entries whose frames were missing.
-  try {
-    writeManifest(ensureMomentsDir(), await getMoments(db));
-  } catch (e) {
-    console.warn('[moments] restored but could not rewrite the manifest:', e);
-  }
-  return missing.length;
+    // Rewrite from the resulting database state, so the manifest stops
+    // advertising entries whose frames were missing.
+    try {
+      writeManifest(dir, await getMoments(db));
+    } catch (e) {
+      console.warn('[moments] restored but could not rewrite the manifest:', e);
+    }
+    return missing.length;
+  });
 }
 
 /**
@@ -86,13 +111,15 @@ export async function restoreMomentsFromManifest(db: SQLiteDatabase): Promise<nu
  * order the per-moment deletes use, so a failure leaves leaked files rather
  * than rows pointing at deleted ones.
  */
-export async function clearAllMoments(db: SQLiteDatabase): Promise<void> {
-  const all = await getMoments(db);
-  await deleteMoments(db, all.map((m) => m.id));
-  for (const moment of all) deleteFrame(moment.frameUri);
-  try {
-    writeManifest(ensureMomentsDir(), []);
-  } catch (e) {
-    console.warn('[moments] cleared moments but could not rewrite the manifest:', e);
-  }
+export function clearAllMoments(db: SQLiteDatabase): Promise<void> {
+  return manifestQueue(async () => {
+    const all = await getMoments(db);
+    await deleteMoments(db, all.map((m) => m.id));
+    for (const moment of all) deleteFrame(moment.frameUri);
+    try {
+      writeManifest(ensureMomentsDir(), []);
+    } catch (e) {
+      console.warn('[moments] cleared moments but could not rewrite the manifest:', e);
+    }
+  });
 }

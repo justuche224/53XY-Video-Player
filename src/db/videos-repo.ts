@@ -33,8 +33,20 @@ export async function getAllVideos(db: SQLiteDatabase): Promise<LibraryVideo[]> 
   return rows.map(fromVideoRow);
 }
 
+const DELETE_CHUNK_SIZE = 500;
+
 export async function deleteVideosByIds(db: SQLiteDatabase, ids: string[]): Promise<void> {
   if (ids.length === 0) return;
-  const placeholders = ids.map(() => '?').join(',');
-  await db.runAsync(`DELETE FROM videos WHERE id IN (${placeholders})`, ids);
+  const runChunks = async () => {
+    for (let i = 0; i < ids.length; i += DELETE_CHUNK_SIZE) {
+      const chunk = ids.slice(i, i + DELETE_CHUNK_SIZE);
+      const placeholders = chunk.map(() => '?').join(',');
+      await db.runAsync(`DELETE FROM videos WHERE id IN (${placeholders})`, chunk);
+    }
+  };
+  if (ids.length <= DELETE_CHUNK_SIZE) {
+    await runChunks();
+  } else {
+    await db.withTransactionAsync(runChunks);
+  }
 }

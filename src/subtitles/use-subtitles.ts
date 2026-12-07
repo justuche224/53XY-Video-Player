@@ -5,7 +5,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import type { VideoPlayer } from 'expo-video';
 
 import { getSubtitlePrefs, setSubtitleDelay, setSubtitlePrefs } from '@/db/progress-repo';
-import { isReleasedObjectError } from '@/player/released-object';
+import { ignoreIfReleased, isReleasedObjectError } from '@/player/released-object';
 import { subtitleDisplayName } from './display-name';
 
 import type { Cue, SubtitleCandidate } from './types';
@@ -13,7 +13,7 @@ import { activeCues, cueTextOf } from './active-cue';
 import { findSubtitleCandidates, pickAutoLoad, SUBS_FOLDER_NAMES } from './find-sibling';
 import type { DirectoryEntry, SubsFolder } from './find-sibling';
 import { loadSubtitle, SubtitleTooLargeError } from './load-subtitle';
-import { canReadFolder, openAllFilesAccessSettings } from './storage-access';
+import { openAllFilesAccessSettings } from './storage-access';
 
 /** How often the cue clock ticks. 1s (the player's timeUpdate interval) would
  *  land lines up to a second late; 150ms is imperceptible and cheap. */
@@ -158,13 +158,15 @@ export function useSubtitles({
   // ── Scan the folder for candidates ────────────────────────────────────
   const scan = useCallback((): SubtitleCandidate[] => {
     if (!folderUri) return [];
-    if (!canReadFolder(folderUri)) {
+    let listing: (Directory | File)[];
+    try {
+      listing = new Directory(folderUri).list();
+    } catch {
       setNeedsPermission(true);
       return [];
     }
     setNeedsPermission(false);
     try {
-      const listing = new Directory(folderUri).list();
       const entries: DirectoryEntry[] = listing.map((item) => ({
         name: item.name,
         isDirectory: item instanceof Directory,
@@ -358,16 +360,21 @@ export function useSubtitles({
       return;
     }
     const id = setInterval(() => {
+      // Skip polling while backgrounded (e.g. background-audio playback) where
+      // SubtitleOverlay is not visible.
+      if (AppState.currentState !== 'active') return;
       // Runs while paused too, so seeking or scrubbing with the video
       // stopped still updates the visible line.
-      const timeMs = player.currentTime * 1000;
-      const text = cueTextOf(activeCues(cuesRef.current ?? [], timeMs, delayRef.current));
-      // Only touch state when the visible text actually changes, so the
-      // steady-state cost of the ticker is a comparison.
-      if (text !== shownRef.current) {
-        shownRef.current = text;
-        setActiveText(text);
-      }
+      ignoreIfReleased(() => {
+        const timeMs = player.currentTime * 1000;
+        const text = cueTextOf(activeCues(cuesRef.current ?? [], timeMs, delayRef.current));
+        // Only touch state when the visible text actually changes, so the
+        // steady-state cost of the ticker is a comparison.
+        if (text !== shownRef.current) {
+          shownRef.current = text;
+          setActiveText(text);
+        }
+      }, 'subtitleCueTick');
     }, TICK_MS);
     return () => clearInterval(id);
   }, [cues, player]);
@@ -381,8 +388,6 @@ export function useSubtitles({
     // reset effect above).
     const sub = AppState.addEventListener('change', (state) => {
       if (state !== 'active' || !folderUri) return;
-      if (!canReadFolder(folderUri)) return;
-      setNeedsPermission(false);
       const found = scan();
       setCandidates(found);
       if (!active && !embeddedActiveRef.current) {
@@ -419,11 +424,13 @@ export function useSubtitles({
       delayRef.current = ms;
       // Force an immediate re-evaluation so dragging feels live rather than
       // waiting up to a tick.
-      const text = cueTextOf(activeCues(cuesRef.current ?? [], player.currentTime * 1000, ms));
-      if (text !== shownRef.current) {
-        shownRef.current = text;
-        setActiveText(text);
-      }
+      ignoreIfReleased(() => {
+        const text = cueTextOf(activeCues(cuesRef.current ?? [], player.currentTime * 1000, ms));
+        if (text !== shownRef.current) {
+          shownRef.current = text;
+          setActiveText(text);
+        }
+      }, 'subtitleSetDelay');
       // The DB write is debounced (a slider drags dozens of times a
       // second) and goes through setSubtitleDelay, which touches only the
       // subtitle_delay_ms column — never subtitle_uri. Using setSubtitlePrefs
@@ -471,6 +478,7 @@ export function useSubtitles({
   );
 
   const clearSubtitle = useCallback(() => {
+    loadSeqRef.current += 1;
     setCues(null);
     setActive(null);
     setActiveText('');

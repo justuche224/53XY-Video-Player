@@ -8,8 +8,10 @@ import { captureMoment, type CaptureInput } from './capture';
 import { planMomentMigration } from './migrate-moments';
 import { normalizeDirUri, pickMomentsDir } from './moments-dir';
 import { syncManifest } from './moments-store';
-import { deleteManifest, ensureMomentsDir, moveMomentFrames } from './storage';
+import { deleteFrame, deleteManifest, ensureMomentsDir, moveMomentFrames } from './storage';
 import type { Moment } from './types';
+
+let activeMigration: Promise<void> | null = null;
 
 function newMomentId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -26,6 +28,7 @@ export function useCaptureMoment(): (input: CaptureInput) => Promise<Moment> {
         grabFrame: (uri, options) => FrameGrabber.grabFrame(uri, options),
         insert: (moment) => insertMoment(db, moment),
         syncManifest: () => syncManifest(db),
+        deleteFrame,
         momentsDir: dir,
         now: Date.now,
         newId: newMomentId,
@@ -51,26 +54,39 @@ export function useCaptureMoment(): (input: CaptureInput) => Promise<Moment> {
 export function useMigrateMoments(): () => Promise<void> {
   const db = useSQLiteContext();
 
-  return useCallback(async () => {
-    try {
-      const moments = await getMoments(db);
-      const dir = ensureMomentsDir();
-      const plan = planMomentMigration(moments, dir);
-      if (plan.length === 0) return;
+  return useCallback(() => {
+    if (activeMigration) return activeMigration;
+    const run = (async () => {
+      try {
+        const moments = await getMoments(db);
+        const dir = ensureMomentsDir();
+        const plan = planMomentMigration(moments, dir);
+        if (plan.length === 0) return;
 
-      await moveMomentFrames(plan, (move) => updateMomentFrameUri(db, move.id, move.toUri));
-      await syncManifest(db);
+        const moved = await moveMomentFrames(plan, (move) =>
+          updateMomentFrameUri(db, move.id, move.toUri),
+        );
+        await syncManifest(db);
 
-      // The migration only ever moves frames OUT of the fallback directory,
-      // so once it succeeds that directory's manifest is stale — leaving it
-      // behind means two contradictory moments.json files on disk.
-      const fallbackDir = pickMomentsDir(false, Paths.document.uri);
-      if (normalizeDirUri(fallbackDir) !== normalizeDirUri(dir)) {
-        deleteManifest(fallbackDir);
+        // The migration only ever moves frames OUT of the fallback directory,
+        // so once every planned frame has moved, that directory's manifest is
+        // stale — leaving it behind means two contradictory moments.json files.
+        const fallbackDir = pickMomentsDir(false, Paths.document.uri);
+        if (
+          moved.length === plan.length &&
+          normalizeDirUri(fallbackDir) !== normalizeDirUri(dir)
+        ) {
+          deleteManifest(fallbackDir);
+        }
+      } catch (error) {
+        console.warn('[moments] migration to shared storage failed:', error);
       }
-    } catch (error) {
-      console.warn('[moments] migration to shared storage failed:', error);
-    }
+    })();
+    const tracked: Promise<void> = run.finally(() => {
+      if (activeMigration === tracked) activeMigration = null;
+    });
+    activeMigration = tracked;
+    return tracked;
   }, [db]);
 }
 

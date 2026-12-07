@@ -34,15 +34,22 @@ export default function MomentScreen() {
   const { videos } = useLibraryData();
 
   const [moment, setMoment] = useState<Moment | null>(null);
+  const [loading, setLoading] = useState(true);
   const [noteOpen, setNoteOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
     getMoments(db)
       .then((all) => {
-        if (!cancelled) setMoment(all.find((m) => m.id === momentId) ?? null);
+        if (cancelled) return;
+        setMoment(all.find((m) => m.id === momentId) ?? null);
+        setLoading(false);
       })
-      .catch((e) => console.warn('[moments] failed to load moment:', e));
+      .catch((e) => {
+        console.warn('[moments] failed to load moment:', e);
+        if (!cancelled) setLoading(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -140,6 +147,14 @@ export default function MomentScreen() {
       },
     ]);
   }, [db, moment, rewriteManifest, router]);
+
+  if (loading) {
+    return (
+      <Screen style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.lg }}>
+        <AppBar title="Moment" variant="detail" onBack={() => router.back()} />
+      </Screen>
+    );
+  }
 
   if (!moment) {
     return (

@@ -57,8 +57,22 @@ function toParams(m: Moment): (string | number | null)[] {
 const INSERT_SQL = `INSERT INTO moments (${COLUMNS})
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
+const INSERT_OR_IGNORE_SQL = `INSERT OR IGNORE INTO moments (${COLUMNS})
+                              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+
+const DELETE_CHUNK_SIZE = 500;
+
 export async function insertMoment(db: SQLiteDatabase, moment: Moment): Promise<void> {
   await db.runAsync(INSERT_SQL, toParams(moment));
+}
+
+export async function insertMomentsIgnore(db: SQLiteDatabase, moments: Moment[]): Promise<void> {
+  if (moments.length === 0) return;
+  await db.withTransactionAsync(async () => {
+    for (const moment of moments) {
+      await db.runAsync(INSERT_OR_IGNORE_SQL, toParams(moment));
+    }
+  });
 }
 
 /** Newest first — the order the Moments tab renders. */
@@ -118,6 +132,16 @@ export async function updateMomentVideoLink(
 export async function deleteMoments(db: SQLiteDatabase, ids: string[]): Promise<void> {
   // `IN ()` with no values is a syntax error, not an empty match.
   if (ids.length === 0) return;
-  const placeholders = ids.map(() => '?').join(',');
-  await db.runAsync(`DELETE FROM moments WHERE id IN (${placeholders})`, ids);
+  const runChunks = async () => {
+    for (let i = 0; i < ids.length; i += DELETE_CHUNK_SIZE) {
+      const chunk = ids.slice(i, i + DELETE_CHUNK_SIZE);
+      const placeholders = chunk.map(() => '?').join(',');
+      await db.runAsync(`DELETE FROM moments WHERE id IN (${placeholders})`, chunk);
+    }
+  };
+  if (ids.length <= DELETE_CHUNK_SIZE) {
+    await runChunks();
+  } else {
+    await db.withTransactionAsync(runChunks);
+  }
 }

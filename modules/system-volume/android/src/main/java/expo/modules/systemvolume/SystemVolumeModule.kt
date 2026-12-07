@@ -28,10 +28,18 @@ class SystemVolumeModule : Module() {
     Function("setVolume") { value: Double ->
       val am = audioManager
       val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+      if (max == 0) return@Function 0.0
+      if (!value.isFinite() || am.isVolumeFixed) {
+        return@Function am.getStreamVolume(AudioManager.STREAM_MUSIC).toDouble() / max.toDouble()
+      }
       val clamped = value.coerceIn(0.0, 1.0)
       val index = Math.round(clamped * max).toInt()
-      am.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0)
-      if (max == 0) 0.0 else index.toDouble() / max.toDouble()
+      try {
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0)
+        index.toDouble() / max.toDouble()
+      } catch (_: SecurityException) {
+        am.getStreamVolume(AudioManager.STREAM_MUSIC).toDouble() / max.toDouble()
+      }
     }
   }
 }

@@ -1,8 +1,3 @@
-import { useMemo } from 'react';
-
-import { useFilterSettings } from './filter-settings';
-import { applyFilters } from './filter-videos';
-import { groupByFolder, groupByName } from './group-videos';
 import { useLibraryData } from './library-provider';
 import type { Group } from './types';
 
@@ -14,18 +9,11 @@ export interface LibraryState {
 }
 
 /**
- * Thin consumer of the shared {@link useLibraryData} cache: applies the active
- * filter and groups by the requested mode. All load/scan/permission logic lives
- * in LibraryProvider so every screen shares one in-memory library.
+ * Thin consumer of the shared {@link useLibraryData} cache: returns the
+ * pre-filtered, pre-grouped list computed once in LibraryProvider.
  */
 export function useLibrary(mode: 'name' | 'folder'): LibraryState {
-  const { videos, manualGroups, status, refreshing, error } = useLibraryData();
-  const { filter } = useFilterSettings();
-
-  const groups = useMemo(() => {
-    const visible = applyFilters(videos, filter);
-    return mode === 'name' ? groupByName(visible, manualGroups) : groupByFolder(visible, manualGroups);
-  }, [videos, manualGroups, mode, filter]);
-
+  const { groupsByName, groupsByFolder, status, refreshing, error } = useLibraryData();
+  const groups = mode === 'name' ? groupsByName : groupsByFolder;
   return { status, refreshing, groups, error };
 }

@@ -147,22 +147,38 @@ export default function LibraryScreen() {
 
   // Pull-to-refresh drives the shared background rescan. `pulled` scopes the
   // spinner to explicit pulls so the automatic on-mount scan doesn't show one.
+  // `sawRefreshingRef` prevents clearing `pulled` before LibraryProvider's
+  // effect has flipped `refreshing` to true (child effects run before parent).
   const [pulled, setPulled] = useState(false);
+  const sawRefreshingRef = useRef(false);
   const onRefresh = useCallback(() => {
+    sawRefreshingRef.current = false;
     setPulled(true);
     reload();
   }, [reload]);
   useEffect(() => {
-    if (pulled && !refreshing) setPulled(false);
+    if (!pulled) return;
+    if (refreshing) {
+      sawRefreshingRef.current = true;
+    } else if (sawRefreshingRef.current) {
+      sawRefreshingRef.current = false;
+      setPulled(false);
+    }
   }, [pulled, refreshing]);
 
   useEffect(() => {
-    getSetting(db, 'mode').then((v) => v === 'folder' && setMode('folder'));
-    getSetting(db, 'layout').then((v) => v === 'list' && setLayout('list'));
-    getSetting(db, 'sort.key').then((v) => {
-      if (v && (SORT_KEYS as string[]).includes(v)) setSortKey(v as SortKey);
-    });
-    getSetting(db, 'sort.dir').then((v) => v === 'desc' && setSortDir('desc'));
+    let cancelled = false;
+    getSetting(db, 'mode').then((v) => !cancelled && v === 'folder' && setMode('folder')).catch(() => {});
+    getSetting(db, 'layout').then((v) => !cancelled && v === 'list' && setLayout('list')).catch(() => {});
+    getSetting(db, 'sort.key')
+      .then((v) => {
+        if (!cancelled && v && (SORT_KEYS as string[]).includes(v)) setSortKey(v as SortKey);
+      })
+      .catch(() => {});
+    getSetting(db, 'sort.dir').then((v) => !cancelled && v === 'desc' && setSortDir('desc')).catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [db]);
 
   // On focus (e.g. returning from the player), refetch progress so resume bars
@@ -170,11 +186,22 @@ export default function LibraryScreen() {
   useFocusEffect(
     useCallback(() => {
       if (status !== 'ready') return;
-      getProgressMap(db).then(setProgress);
-      getHistory(db).then((rows) => {
-        const byId = new Map(videos.map((v) => [v.id, v]));
-        setResumeTarget(resolveLastPlayed(rows, byId));
-      });
+      let cancelled = false;
+      getProgressMap(db)
+        .then((map) => {
+          if (!cancelled) setProgress(map);
+        })
+        .catch(() => {});
+      getHistory(db)
+        .then((rows) => {
+          if (cancelled) return;
+          const byId = new Map(videos.map((v) => [v.id, v]));
+          setResumeTarget(resolveLastPlayed(rows, byId));
+        })
+        .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
     }, [db, status, videos]),
   );
 
@@ -209,7 +236,8 @@ export default function LibraryScreen() {
   );
 
   // The hero shows what you were watching; failing that, the newest thing you have.
-  const heroVideo = resumeTarget ?? newestVideo(videos);
+  const latestVideo = useMemo(() => newestVideo(videos), [videos]);
+  const heroVideo = resumeTarget ?? latestVideo;
   const heroKind: HeroKind = resumeTarget ? 'continue' : 'recent';
 
   const groupOf = useCallback(
@@ -422,6 +450,7 @@ export default function LibraryScreen() {
         keyExtractor={(g) => g.key}
         numColumns={layout === 'grid' ? 2 : 1}
         renderItem={renderItem}
+        extraData={{ selectedKeys, progress, layout }}
         onScroll={onScroll}
         scrollEventThrottle={32}
         refreshControl={

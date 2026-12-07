@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
+  cancelAnimation,
   Easing,
   useAnimatedStyle,
   useReducedMotion,
@@ -32,7 +33,11 @@ export function MockupGrouping() {
   const collapse = useSharedValue(reduced ? 1 : 0);
 
   useEffect(() => {
-    if (reduced) return;
+    if (reduced) {
+      cancelAnimation(collapse);
+      collapse.set(1);
+      return;
+    }
     collapse.set(
       withRepeat(
         withSequence(
@@ -43,6 +48,9 @@ export function MockupGrouping() {
         false,
       ),
     );
+    return () => {
+      cancelAnimation(collapse);
+    };
   }, [reduced, collapse]);
 
   // The card takes a small breath as the files land in it.

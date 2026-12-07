@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { FlashList } from '@shopify/flash-list';
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, Modal, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { AppBar } from '@/components/app-bar';
@@ -22,7 +22,6 @@ import {
 import { getProgressMap, type ProgressMap } from '@/db/progress-repo';
 import { useLibraryData } from '@/library/library-provider';
 import type { LibraryVideo } from '@/library/types';
-import { isCompleted } from '@/db/progress';
 import { pickStart } from '@/playlists/pick-start';
 import { resolvePlaylistItems } from '@/playlists/resolve-items';
 import { useTheme } from '@/theme/theme-provider';
@@ -45,28 +44,38 @@ export default function PlaylistScreen() {
   const [renameVisible, setRenameVisible] = useState(false);
   const [newName, setNewName] = useState('');
 
+  const loadSeqRef = useRef(0);
+
   const loadData = useCallback(async () => {
     if (!id) return;
-    const all = await getAllPlaylists(db);
-    const p = all.find((x) => x.id === id);
-    if (!p) {
-      router.back();
-      return;
+    const seq = ++loadSeqRef.current;
+    try {
+      const [all, rawItems, pMap] = await Promise.all([
+        getAllPlaylists(db),
+        getPlaylistItems(db, id),
+        getProgressMap(db),
+      ]);
+      if (loadSeqRef.current !== seq) return;
+      const p = all.find((x) => x.id === id);
+      if (!p) {
+        router.back();
+        return;
+      }
+      setPlaylist(p);
+      setItems(resolvePlaylistItems(rawItems, videosById));
+      setProgress(pMap);
+      setLoading(false);
+    } catch {
+      if (loadSeqRef.current === seq) setLoading(false);
     }
-    setPlaylist(p);
-
-    const rawItems = await getPlaylistItems(db, id);
-    const resolved = resolvePlaylistItems(rawItems, videosById);
-    setItems(resolved);
-
-    const pMap = await getProgressMap(db);
-    setProgress(pMap);
-    setLoading(false);
   }, [db, id, videosById, router]);
 
   useFocusEffect(
     useCallback(() => {
-      loadData();
+      void loadData();
+      return () => {
+        loadSeqRef.current += 1;
+      };
     }, [loadData]),
   );
 
@@ -74,8 +83,7 @@ export default function PlaylistScreen() {
     if (items.length === 0) return;
     const completedIds = new Set<string>();
     for (const v of items) {
-      const p = progress.get(v.id);
-      if (p && isCompleted(p.percent)) completedIds.add(v.id);
+      if (progress.get(v.id)?.completed) completedIds.add(v.id);
     }
     const start = pickStart(items, completedIds);
     if (!start) return;
@@ -126,13 +134,18 @@ export default function PlaylistScreen() {
     newItems[index] = newItems[target];
     newItems[target] = temp;
 
-    setItems(newItems); // Optimistic UI
-    await reorderItems(
-      db,
-      id,
-      newItems.map((v) => v.id),
-    );
-    loadData();
+    // Invalidate any earlier in-flight loadData so it cannot overwrite the optimistic order.
+    loadSeqRef.current += 1;
+    setItems(newItems);
+    try {
+      await reorderItems(
+        db,
+        id,
+        newItems.map((v) => v.id),
+      );
+    } catch {
+      void loadData();
+    }
   };
 
   if (loading || !playlist) return null;
@@ -170,6 +183,7 @@ export default function PlaylistScreen() {
       <FlashList
         data={items}
         keyExtractor={(v) => v.id}
+        extraData={progress}
         renderItem={({ item, index }) => (
           <PlaylistItemRow
             video={item}
@@ -219,7 +233,11 @@ export default function PlaylistScreen() {
         }
       />
 
-      <Modal transparent visible={renameVisible} animationType="fade">
+      <Modal
+        transparent
+        visible={renameVisible}
+        animationType="fade"
+        onRequestClose={() => setRenameVisible(false)}>
         <View style={[styles.modalOverlay, { backgroundColor: 'rgba(0,0,0,0.5)' }]}>
           <View style={[styles.modalContent, { backgroundColor: colors.surface, borderRadius: radius.lg }]}>
             <Text style={{ color: colors.onSurface, fontSize: 18, fontWeight: '600', marginBottom: 16 }}>

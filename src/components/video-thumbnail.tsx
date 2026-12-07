@@ -54,11 +54,13 @@ export function VideoThumbnail({
     // window and unmounts before idle fires, cancelIdleCallback drops the work
     // entirely — so a fast flick never piles up generations for passed rows.
     const handle = requestIdleCallback(() => {
-      getOrCreateThumbnail(db, video, width).then((u) => {
-        // Guard on `key` as well as cancellation: an extraction started for a
-        // previous video can still land after the prop changed.
-        if (!cancelled && u) setResolved((prev) => (prev.key === key ? { key, uri: u } : prev));
-      });
+      getOrCreateThumbnail(db, video, width)
+        .then((u) => {
+          // Guard on `key` as well as cancellation: an extraction started for a
+          // previous video can still land after the prop changed.
+          if (!cancelled && u) setResolved((prev) => (prev.key === key ? { key, uri: u } : prev));
+        })
+        .catch(() => {});
     });
     return () => {
       cancelled = true;
@@ -82,7 +84,7 @@ export function VideoThumbnail({
           style={{ width: '100%', height: '100%' }}
           contentFit="cover"
           transition={200}
-          recyclingKey={video.id}
+          recyclingKey={key}
           cachePolicy="memory-disk"
         />
       ) : null}

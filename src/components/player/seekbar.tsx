@@ -1,5 +1,5 @@
 // src/components/player/seekbar.tsx
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -9,6 +9,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { useTheme } from '@/theme/theme-provider';
+import { usePlayerGestureRelations } from './player-gesture-relations';
 import { PreviewBubble, BUBBLE_WIDTH } from './preview-bubble';
 
 interface SeekbarProps {
@@ -45,44 +46,53 @@ export function Seekbar({ positionSec, durationSec, onSeek, previewFor, markers 
     liveProgressSV.value = liveProgress;
   }, [liveProgress, liveProgressSV]);
 
-  const commitSeek = (fraction: number) => {
-    onSeek(fraction * (durationSec > 0 ? durationSec : 0));
-  };
+  const playerGestureRelations = usePlayerGestureRelations();
+  const latestRef = useRef({ onSeek, durationSec });
+  latestRef.current = { onSeek, durationSec };
 
-  const pan = Gesture.Pan()
-    .minDistance(0)
-    .onBegin((e) => {
-      'worklet';
-      isDragging.value = true;
-      if (barWidth.value > 0) {
-        const f = Math.min(1, Math.max(0, e.x / barWidth.value));
-        dragProgress.value = f;
-        scheduleOnRN(setDragFraction, f);
-      }
-    })
-    .onUpdate((e) => {
-      'worklet';
-      if (barWidth.value > 0) {
-        const f = Math.min(1, Math.max(0, e.x / barWidth.value));
-        dragProgress.value = f;
-        scheduleOnRN(setDragFraction, f);
-      }
-    })
-    .onEnd(() => {
-      'worklet';
-      const fraction = dragProgress.value;
-      // Pin the live shared value to the dragged position so the thumb stays
-      // put until the next real timeUpdate arrives (up to ~1 s away), preventing
-      // a backward snap when isDragging is cleared.
-      liveProgressSV.value = fraction;
-      isDragging.value = false;
-      scheduleOnRN(commitSeek, fraction);
-    })
-    .onFinalize(() => {
-      'worklet';
-      isDragging.value = false;
-      scheduleOnRN(setDragFraction, null);
-    });
+  const commitSeek = useCallback((fraction: number) => {
+    const { onSeek: seek, durationSec: dur } = latestRef.current;
+    seek(fraction * (dur > 0 ? dur : 0));
+  }, []);
+
+  const pan = useMemo(() => {
+    const g = Gesture.Pan()
+      .minDistance(0)
+      .onBegin((e) => {
+        'worklet';
+        isDragging.value = true;
+        if (barWidth.value > 0) {
+          const f = Math.min(1, Math.max(0, e.x / barWidth.value));
+          dragProgress.value = f;
+          scheduleOnRN(setDragFraction, f);
+        }
+      })
+      .onUpdate((e) => {
+        'worklet';
+        if (barWidth.value > 0) {
+          const f = Math.min(1, Math.max(0, e.x / barWidth.value));
+          dragProgress.value = f;
+          scheduleOnRN(setDragFraction, f);
+        }
+      })
+      .onEnd(() => {
+        'worklet';
+        const fraction = dragProgress.value;
+        // Pin the live shared value to the dragged position so the thumb stays
+        // put until the next real timeUpdate arrives (up to ~1 s away), preventing
+        // a backward snap when isDragging is cleared.
+        liveProgressSV.value = fraction;
+        isDragging.value = false;
+        scheduleOnRN(commitSeek, fraction);
+      })
+      .onFinalize(() => {
+        'worklet';
+        isDragging.value = false;
+        scheduleOnRN(setDragFraction, null);
+      });
+    if (playerGestureRelations) g.blocksExternalGesture(...playerGestureRelations);
+    return g;
+  }, [barWidth, commitSeek, dragProgress, isDragging, liveProgressSV, playerGestureRelations]);
 
   const filledStyle = useAnimatedStyle(() => {
     const progress = isDragging.value ? dragProgress.value : liveProgressSV.value;
