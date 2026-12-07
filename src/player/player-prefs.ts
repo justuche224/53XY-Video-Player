@@ -1,0 +1,49 @@
+export const DOUBLE_TAP_OPTIONS = [5, 10, 15, 30] as const;
+export const BOOST_RATE_OPTIONS = [1.5, 2, 2.5, 3] as const;
+export const SKIP_INTRO_OPTIONS = [0, 60, 85, 90, 120] as const;
+
+export type DoubleTapSec = (typeof DOUBLE_TAP_OPTIONS)[number];
+export type BoostRate = (typeof BOOST_RATE_OPTIONS)[number];
+export type SkipIntroSec = (typeof SKIP_INTRO_OPTIONS)[number];
+
+export interface PlayerPrefs {
+  doubleTapSec: DoubleTapSec;
+  boostRate: BoostRate;
+  rememberSpeed: boolean;
+  skipIntroSec: SkipIntroSec;
+}
+
+export const DEFAULT_PLAYER_PREFS: Readonly<PlayerPrefs> = {
+  doubleTapSec: 10,
+  boostRate: 2,
+  rememberSpeed: true,
+  skipIntroSec: 85,
+};
+
+export function parseDoubleTapSec(value: string | null): DoubleTapSec {
+  return DOUBLE_TAP_OPTIONS.find((option) => String(option) === value)
+    ?? DEFAULT_PLAYER_PREFS.doubleTapSec;
+}
+
+export function parseBoostRate(value: string | null): BoostRate {
+  return BOOST_RATE_OPTIONS.find((option) => String(option) === value)
+    ?? DEFAULT_PLAYER_PREFS.boostRate;
+}
+
+export function parseRememberSpeed(value: string | null): boolean {
+  return value === 'false' ? false : DEFAULT_PLAYER_PREFS.rememberSpeed;
+}
+
+export function parseSkipIntroSec(value: string | null): SkipIntroSec {
+  return SKIP_INTRO_OPTIONS.find((option) => String(option) === value)
+    ?? DEFAULT_PLAYER_PREFS.skipIntroSec;
+}
+
+export function shouldShowSkipIntro(
+  positionSec: number,
+  durationSec: number,
+  skipIntroSec: number,
+  dismissed: boolean,
+): boolean {
+  return skipIntroSec > 0 && !dismissed && durationSec >= 600 && positionSec < 300;
+}

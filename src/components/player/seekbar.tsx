@@ -20,9 +20,10 @@ interface SeekbarProps {
   previewFor?: (sec: number) => string | null;
   /** 0-1 fractions marking saved moments. Presentational only — not interactive. */
   markers?: number[];
+  loopRange?: { start: number; end: number | null } | null;
 }
 
-export function Seekbar({ positionSec, durationSec, onSeek, previewFor, markers }: SeekbarProps) {
+export function Seekbar({ positionSec, durationSec, onSeek, previewFor, markers, loopRange }: SeekbarProps) {
   const { colors } = useTheme();
 
   // Layout width stored in a shared value so it is worklet-accessible
@@ -139,6 +140,26 @@ export function Seekbar({ positionSec, durationSec, onSeek, previewFor, markers 
             />
           ))}
         </View>
+        {loopRange && (
+          <View style={styles.loopOverlay} pointerEvents="none">
+            {loopRange.end !== null && (
+              <View
+                style={[
+                  styles.loopBand,
+                  {
+                    backgroundColor: colors.primary,
+                    left: `${loopRange.start * 100}%`,
+                    width: `${(loopRange.end - loopRange.start) * 100}%`,
+                  },
+                ]}
+              />
+            )}
+            <View style={[styles.loopTick, { left: `${loopRange.start * 100}%` }]} />
+            {loopRange.end !== null && (
+              <View style={[styles.loopTick, { left: `${loopRange.end * 100}%` }]} />
+            )}
+          </View>
+        )}
         {/* thumb */}
         <Animated.View
           style={[styles.thumb, { backgroundColor: colors.primary }, thumbStyle]}
@@ -176,6 +197,27 @@ const styles = StyleSheet.create({
     width: 2,
     height: TRACK_HEIGHT,
     backgroundColor: 'rgba(255,255,255,0.9)',
+  },
+  loopOverlay: {
+    position: 'absolute',
+    top: '50%',
+    left: THUMB_SIZE / 2,
+    right: THUMB_SIZE / 2,
+  },
+  loopBand: {
+    position: 'absolute',
+    height: 8,
+    top: -4,
+    opacity: 0.45,
+  },
+  loopTick: {
+    position: 'absolute',
+    width: 2,
+    height: 10,
+    top: -5,
+    marginLeft: -1,
+    borderRadius: 1,
+    backgroundColor: '#fff',
   },
   thumb: {
     position: 'absolute',

@@ -1,5 +1,7 @@
 import type { LibraryVideo } from './types';
 
+export type FolderFilterMode = 'exclude' | 'include';
+
 export interface LibraryFilter {
   /** Hide videos strictly shorter than this many ms. null = no minimum. */
   minDurationMs: number | null;
@@ -7,8 +9,9 @@ export interface LibraryFilter {
   maxDurationMs: number | null;
   /** Case-insensitive substring-or-glob patterns; a video matching ANY is hidden. */
   namePatterns: string[];
-  /** Folder paths (LibraryVideo.folder) whose videos are hidden. */
+  /** Folder paths (LibraryVideo.folder) selected for the folder filter. */
   ignoredFolders: string[];
+  folderMode?: FolderFilterMode;
 }
 
 export const EMPTY_FILTER: LibraryFilter = {
@@ -16,6 +19,7 @@ export const EMPTY_FILTER: LibraryFilter = {
   maxDurationMs: null,
   namePatterns: [],
   ignoredFolders: [],
+  folderMode: 'exclude',
 };
 
 /**
@@ -94,17 +98,21 @@ export function applyNameFilter(videos: LibraryVideo[], patterns: string[]): Lib
   return videos.filter((video) => !matchers.some((match) => match(video.filename)));
 }
 
-/** Hide a video whose folder is in the ignored set. Empty list = pass-through. */
-export function applyFolderFilter(videos: LibraryVideo[], ignoredFolders: string[]): LibraryVideo[] {
-  if (ignoredFolders.length === 0) return videos;
-  const set = new Set(ignoredFolders);
-  return videos.filter((video) => !set.has(video.folder));
+/** Filter by exact folder path. An empty selection is a pass-through in either mode. */
+export function applyFolderFilter(
+  videos: LibraryVideo[],
+  folders: string[],
+  mode: FolderFilterMode = 'exclude',
+): LibraryVideo[] {
+  if (folders.length === 0) return videos;
+  const selected = new Set(folders);
+  return videos.filter((video) => selected.has(video.folder) === (mode === 'include'));
 }
 
 /** Compose length + name + folder. The single entry point used by the library hooks. */
 export function applyFilters(videos: LibraryVideo[], filter: LibraryFilter): LibraryVideo[] {
   let result = applyLengthFilter(videos, filter);
   result = applyNameFilter(result, filter.namePatterns);
-  result = applyFolderFilter(result, filter.ignoredFolders);
+  result = applyFolderFilter(result, filter.ignoredFolders, filter.folderMode);
   return result;
 }

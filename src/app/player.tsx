@@ -1,6 +1,6 @@
 // src/app/player.tsx
 import { MaterialIcons } from '@expo/vector-icons';
-import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useFocusEffect, useLocalSearchParams, useRoute, useRouter } from 'expo-router';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as Brightness from 'expo-brightness';
 import * as Haptics from 'expo-haptics';
@@ -26,6 +26,7 @@ import {
 } from '@/db/progress-repo';
 import { getMomentsForVideo } from '@/db/moments-repo';
 import { buildProgress, shouldWrite } from '@/player/progress-writer';
+import { abLoopFractions, advanceAbLoop, loopBackTarget, type AbLoopState } from '@/player/ab-loop';
 import { markerFractions } from '@/player/moment-markers';
 import {
   cycleMode, isDisplayMode, maxPinchScale, modeLabel, restingScale, snapZoom,
@@ -39,6 +40,8 @@ import { panAxis, panHalf, clamp01, scrubDeltaSec } from '@/player/pan';
 import { useBackgroundPlay } from '@/player/use-background-play';
 import { usePictureInPicture } from '@/player/use-pip';
 import { useAutoplayNext } from '@/player/use-autoplay-next';
+import { shouldShowSkipIntro } from '@/player/player-prefs';
+import { usePlayerPrefs } from '@/player/use-player-prefs';
 import { useSubtitleSize } from '@/player/use-subtitle-size';
 import { usePreviewStrip } from '@/player/use-preview-strip';
 import { shouldAutoplayNext, AUTOPLAY_COUNTDOWN_SEC } from '@/player/autoplay-next';
@@ -65,6 +68,7 @@ import { LockOverlay } from '@/components/player/lock-overlay';
 import { AutoplayCard } from '@/components/player/autoplay-card';
 import { SleepSheet } from '@/components/player/sleep-sheet';
 import { PlayerToast } from '@/components/player/player-toast';
+import { PlayerPressableScale } from '@/components/player/player-pressable-scale';
 import { ChromeButton } from '@/components/player/chrome-button';
 import { SystemVolume } from '@/native/system-volume';
 import { useSubtitles } from '@/subtitles/use-subtitles';
@@ -84,13 +88,15 @@ import { shouldShowPlayerCard } from '@/onboarding/coach';
 import { SETTING_KEYS } from '@/onboarding/policy';
 import { useCoachFlag } from '@/onboarding/use-coach-flag';
 import { useOnboarding } from '@/onboarding/onboarding-provider';
+import { ON_ARTWORK } from '@/theme/resolve-theme';
+import { useTheme } from '@/theme/theme-provider';
 
 // Vertical-swipe sensitivity: a drag of ~(screen height / VERTICAL_GAIN) spans
 // the full 0→1 brightness/volume range.
 const VERTICAL_GAIN = 2;
 
 export default function PlayerScreen() {
-  const { videoId, uri, title, groupKey, mode, playlistId, queueToken, startMs } = useLocalSearchParams<{
+  const params = useLocalSearchParams<{
     videoId: string;
     uri: string;
     title: string;
@@ -99,7 +105,14 @@ export default function PlayerScreen() {
     playlistId?: string;
     queueToken?: string;
     startMs?: string;
+    external?: string;
   }>();
+  const isExternal = params.external === '1';
+  // Router's local search params decode percent escapes a second time. SAF
+  // document IDs and file paths need their original URI encoding.
+  const routeParams = useRoute().params as typeof params | undefined;
+  const { videoId, uri, title } = (isExternal ? routeParams : undefined) ?? params;
+  const { groupKey, mode, playlistId, queueToken, startMs } = params;
   const router = useRouter();
 
   const db = useSQLiteContext();
@@ -119,6 +132,9 @@ export default function PlayerScreen() {
     : null;
 
   const { videos } = useLibraryData();
+  const canPersist = !isExternal || videos.some((video) => video.id === videoId);
+  const canPersistRef = useRef(canPersist);
+  canPersistRef.current = canPersist;
   const [playlistItems, setPlaylistItems] = useState<LibraryVideo[]>([]);
 
   useEffect(() => {
@@ -155,11 +171,11 @@ export default function PlayerScreen() {
   // at all — null means single-video playback, anything else means a queue.
   const queue = useMemo(
     () =>
-      activeQueue(
+      isExternal ? null : activeQueue(
         [queueItems, playlistId ? playlistItems : null, group?.items ?? null],
         videoId,
       ),
-    [queueItems, playlistId, playlistItems, group, videoId],
+    [isExternal, queueItems, playlistId, playlistItems, group, videoId],
   );
 
   const { prev, next } = queue ?? { prev: null, next: null };
@@ -184,7 +200,11 @@ export default function PlayerScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uri]);
 
+  const { doubleTapSec, boostRate, rememberSpeed, skipIntroSec } = usePlayerPrefs();
+  const { spacing, radius } = useTheme();
+  const [rate, setRate] = useState(1);
   const player = useVideoPlayer(source, (p) => {
+    p.playbackRate = rememberSpeed ? rate : 1;
     p.timeUpdateEventInterval = 1;
     // Keep voices natural at >1× speed instead of chipmunk pitch.
     p.preservesPitch = true;
@@ -222,7 +242,9 @@ export default function PlayerScreen() {
   }, [playing]);
   const [positionSec, setPositionSec] = useState(0);
   const [durationSec, setDurationSec] = useState(0);
-  const [rate, setRate] = useState(1);
+  const [abLoop, setAbLoop] = useState<AbLoopState>({ kind: 'off' });
+  const abLoopRef = useRef(abLoop);
+  const [skipIntroDismissed, setSkipIntroDismissed] = useState(false);
 
   // ── Tracks state ─────────────────────────────────────────────────────────
   const [subtitleTracks, setSubtitleTracks] = useState<SubtitleTrack[]>([]);
@@ -234,7 +256,7 @@ export default function PlayerScreen() {
   // ── External subtitles ───────────────────────────────────────────────────
   const subtitles = useSubtitles({
     player,
-    videoId,
+    videoId: canPersist ? videoId : undefined,
     videoUri: uri,
     embeddedActive: activeSubtitle !== null,
   });
@@ -366,6 +388,7 @@ export default function PlayerScreen() {
   // Reads cached values (not the player) so it is safe to call from unmount
   // cleanup after expo-video has released the shared player object.
   const flushProgress = useCallback(() => {
+    if (!canPersistRef.current) return;
     const positionMs = lastPositionSecRef.current * 1000;
     const durationMs = lastDurationSecRef.current > 0 ? lastDurationSecRef.current * 1000 : null;
     upsertProgress(
@@ -418,6 +441,7 @@ export default function PlayerScreen() {
       return;
     }
 
+    if (!canPersistRef.current) return;
     let cancelled = false;
     (async () => {
       try {
@@ -456,6 +480,7 @@ export default function PlayerScreen() {
   useEffect(() => {
     let cancelled = false;
     setZoomState({ kind: 'mode', mode: 'fit' });
+    if (!canPersistRef.current) return;
     getDisplayMode(db, videoId)
       .then((m) => {
         if (!cancelled && isDisplayMode(m)) setZoomState({ kind: 'mode', mode: m });
@@ -471,6 +496,7 @@ export default function PlayerScreen() {
   // correct on the next open.
   const [momentPositionsMs, setMomentPositionsMs] = useState<number[]>([]);
   useEffect(() => {
+    if (!canPersistRef.current) return;
     let cancelled = false;
     getMomentsForVideo(db, videoId)
       .then((rows) => {
@@ -500,11 +526,35 @@ export default function PlayerScreen() {
     zoomMaxScale.value = maxPinchScale(screen, naturalSize, pixelRatio);
   }, [screen.width, screen.height, naturalSize, pixelRatio, zoomMaxScale]);
 
+  const checkAbLoop = useCallback((ended = false) => {
+    const loop = abLoopRef.current;
+    if (loop.kind !== 'active' || AppState.currentState !== 'active') return false;
+
+    let looped = false;
+    ignoreIfReleased(() => {
+      const target = loopBackTarget(loop, ended ? player.duration : player.currentTime);
+      if (target === null) return;
+      player.currentTime = target;
+      setPositionSec(target);
+      lastPositionSecRef.current = target;
+      looped = true;
+      if (ended) player.play();
+    }, 'checkAbLoop');
+    return looped;
+  }, [player]);
+
+  useEffect(() => {
+    if (abLoop.kind !== 'active') return;
+    const timer = setInterval(() => checkAbLoop(), 150);
+    return () => clearInterval(timer);
+  }, [abLoop.kind, checkAbLoop]);
+
   // timeUpdate subscription: throttled progress writes + position sync
   useEffect(() => {
     const subscription = player.addListener(
       'timeUpdate',
       (payload: TimeUpdateEventPayload) => {
+        if (loopBackTarget(abLoopRef.current, payload.currentTime) !== null && checkAbLoop()) return;
         setPositionSec(payload.currentTime);
         lastPositionSecRef.current = payload.currentTime;
         if (player.duration) {
@@ -512,7 +562,7 @@ export default function PlayerScreen() {
           lastDurationSecRef.current = player.duration;
         }
 
-        if (!player.playing) return;
+        if (!player.playing || !canPersistRef.current) return;
         const nowMs = Date.now();
         if (shouldWrite(lastWriteRef.current, nowMs)) {
           const positionMs = payload.currentTime * 1000;
@@ -530,7 +580,7 @@ export default function PlayerScreen() {
     return () => {
       subscription.remove();
     };
-  }, [player, db]);
+  }, [player, db, checkAbLoop]);
 
   // playingChange: flush on pause + sync playing state
   useEffect(() => {
@@ -584,7 +634,7 @@ export default function PlayerScreen() {
   // MediaMetadataRetriever alongside the playback decoder.
   const captureInFlightRef = useRef(false);
   const handleCaptureMoment = useCallback(async () => {
-    if (captureInFlightRef.current) return;
+    if (isExternal || captureInFlightRef.current) return;
     const video = videosRef.current.find((v) => v.id === videoId);
     if (!video) return;
 
@@ -629,7 +679,7 @@ export default function PlayerScreen() {
     } finally {
       captureInFlightRef.current = false;
     }
-  }, [captureMoment, videoId, subtitles.activeText, showToast, db]);
+  }, [isExternal, captureMoment, videoId, subtitles.activeText, showToast, db]);
 
   const handleSaveNote = useCallback(
     (note: string) => {
@@ -668,7 +718,7 @@ export default function PlayerScreen() {
     };
   }, [noteSheetFor, player]);
 
-  // ── End of video: end-of-video sleep timer wins; else autoplay countdown ─
+  // ── End of video: sleep timer, then A–B loop, then autoplay ───────────────
   useEffect(() => {
     const sub = player.addListener('playToEnd', () => {
       if (sleepTimerRef.current?.kind === 'endOfVideo') {
@@ -679,13 +729,13 @@ export default function PlayerScreen() {
       }
       // Backgrounded ends (background-audio mode) don't auto-advance: the card
       // would be invisible and the param-navigation would happen off-screen.
-      if (AppState.currentState !== 'active') return;
+      if (AppState.currentState !== 'active' || checkAbLoop(true)) return;
       if (shouldAutoplayNext(nextRef.current !== null, autoplayEnabledRef.current, false)) {
         setAutoplayCountdown(AUTOPLAY_COUNTDOWN_SEC);
       }
     });
     return () => sub.remove();
-  }, [player, showToast]);
+  }, [player, showToast, checkAbLoop]);
 
   // Tick the countdown once a second; advance when it reaches 0.
   useEffect(() => {
@@ -801,7 +851,10 @@ export default function PlayerScreen() {
       subtitleRestoreStartedRef.current = true;
 
       // Restore saved choice, or fall back to first track.
-      getEmbeddedSubtitleId(db, currentVideoIdRef.current)
+      const preference = canPersistRef.current
+        ? getEmbeddedSubtitleId(db, currentVideoIdRef.current)
+        : Promise.resolve(null);
+      preference
         .then((savedId) => {
           if (cancelled) return;
           ignoreIfReleased(() => {
@@ -833,7 +886,7 @@ export default function PlayerScreen() {
       setActiveSubtitle(payload.subtitleTrack);
 
       // Persist every user-driven change so the choice survives a close/reopen.
-      if (subtitleRestoredRef.current) {
+      if (subtitleRestoredRef.current && canPersistRef.current) {
         setEmbeddedSubtitleId(
           db,
           currentVideoIdRef.current,
@@ -942,6 +995,29 @@ export default function PlayerScreen() {
     }, 'handleSeek');
   }
 
+  function handleToggleAbLoop() {
+    const next = advanceAbLoop(abLoopRef.current, lastPositionSecRef.current);
+    abLoopRef.current = next;
+    setAbLoop(next);
+
+    if (next.kind === 'a-set') {
+      showToast('Loop A set');
+    } else if (next.kind === 'active') {
+      setAutoplayCountdown(null);
+      showToast('Loop A–B active');
+    } else {
+      showToast('Loop cleared');
+    }
+  }
+
+  function handleSkipIntro() {
+    const position = lastPositionSecRef.current;
+    const duration = lastDurationSecRef.current;
+    if (!shouldShowSkipIntro(position, duration, skipIntroSec, skipIntroDismissed)) return;
+    handleSeek(seekTarget(position, skipIntroSec, duration));
+    setSkipIntroDismissed(true);
+  }
+
   function handleCycleRate(newRate: number) {
     ignoreIfReleased(() => {
       player.playbackRate = newRate;
@@ -979,35 +1055,35 @@ export default function PlayerScreen() {
         }
         return;
       }
-      const delta = zone === 'left' ? -10 : 10;
+      const delta = zone === 'left' ? -doubleTapSec : doubleTapSec;
       const target = seekTarget(lastPositionSecRef.current, delta, lastDurationSecRef.current);
       player.currentTime = target;
       setPositionSec(target);
       lastPositionSecRef.current = target;
       setSeekFlash((prev) => ({ kind: zone === 'left' ? 'left' : 'right', nonce: (prev?.nonce ?? 0) + 1 }));
     }, 'handleDoubleTap');
-  }, [player]);
+  }, [player, doubleTapSec]);
 
   const handleBoostStart = useCallback(() => {
     // The long-press matures on the UI thread 350ms after touch-down and then
     // hops to JS, so backing out mid-hold lands this on a released player.
     // Read the rate first and arm nothing until it succeeds: a boost armed
-    // against a dead player would strand the 2x badge and, worse, restore a
+    // against a dead player would strand the boost badge and, worse, restore a
     // garbage rate onto whatever player comes next.
     ignoreIfReleased(() => {
       boostPrevRateRef.current = player.playbackRate;
-      player.playbackRate = 2;
+      player.playbackRate = boostRate;
       boostingRef.current = true;
       setBoostActive(true);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     }, 'handleBoostStart');
-  }, [player]);
+  }, [player, boostRate]);
 
   const handleBoostEnd = useCallback(() => {
     if (!boostingRef.current) return;
     boostingRef.current = false;
     // Clear the UI before touching the player: the restore below can fail, and
-    // a stranded 2× badge over a video playing at 1× is worse than no restore.
+    // the boost badge should clear even if the player is gone.
     setBoostActive(false);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     // A long-press can still be held when the player is released — the video
@@ -1041,6 +1117,7 @@ export default function PlayerScreen() {
   // Spec: NULL for fit, mode string otherwise.
   const persistDisplayMode = useCallback(
     (mode: DisplayMode) => {
+      if (!canPersistRef.current) return;
       setDisplayMode(db, currentVideoIdRef.current, mode === 'fit' ? null : mode, Date.now()).catch(() => {});
     },
     [db],
@@ -1214,10 +1291,15 @@ export default function PlayerScreen() {
   function handleNavigateTo(target: { id: string; uri: string; filename: string }) {
     // Flush the current video's progress before switching.
     flushProgress();
+    handleBoostEnd();
+    if (!rememberSpeed) handleCycleRate(1);
 
     // Reset UI state; the new video's state arrives via the re-bound listeners.
     setPositionSec(0);
     setDurationSec(0);
+    abLoopRef.current = { kind: 'off' };
+    setAbLoop(abLoopRef.current);
+    setSkipIntroDismissed(false);
     setSnackbarVisible(false);
     setSubtitleTracks([]);
     setAudioTracks([]);
@@ -1232,7 +1314,7 @@ export default function PlayerScreen() {
   }
 
   // ── Scrub preview strip (lazy background generation) ─────────────────────
-  const previewStrip = usePreviewStrip(videoId, uri, durationSec);
+  const previewStrip = usePreviewStrip(videoId, uri, canPersist ? durationSec : 0);
   const previewFor = previewStrip.getFrame;
 
   // Episode label for the autoplay card ("S04E05", or '' when unparseable).
@@ -1244,9 +1326,11 @@ export default function PlayerScreen() {
   // ── Top-bar right slot: sleep + lock + rotate + tracks buttons ───────────
   const topBarRight = (
     <View style={styles.topBarActions}>
-      <ChromeButton onPress={() => void handleCaptureMoment()}>
-        <MaterialIcons name="bookmark-add" size={22} color="#fff" />
-      </ChromeButton>
+      {!isExternal && (
+        <ChromeButton onPress={() => void handleCaptureMoment()}>
+          <MaterialIcons name="bookmark-add" size={22} color="#fff" />
+        </ChromeButton>
+      )}
       <ChromeButton onPress={() => setSleepSheetVisible(true)}>
         <MaterialIcons name="bedtime" size={22} color={sleepTimer ? '#9C8CFF' : '#fff'} />
         {sleepTimer?.kind === 'minutes' && sleepRemainingSec !== null && (
@@ -1369,17 +1453,38 @@ export default function PlayerScreen() {
                 hasPrev={prev !== null}
                 hasNext={next !== null}
               />
-              <BottomBar
-                positionSec={positionSec}
-                durationSec={durationSec}
-                rate={rate}
-                onSeek={handleSeek}
-                onCycleRate={handleCycleRate}
-                previewFor={previewFor}
-                displayMode={displayMode}
-                onCycleDisplayMode={handleCycleDisplayMode}
-                markers={seekbarMarkers}
-              />
+              <View pointerEvents="box-none">
+                {shouldShowSkipIntro(positionSec, durationSec, skipIntroSec, skipIntroDismissed) && (
+                  <PlayerPressableScale
+                    onPress={handleSkipIntro}
+                    style={[
+                      styles.skipIntroPill,
+                      {
+                        marginRight: spacing.md,
+                        marginBottom: spacing.sm,
+                        borderRadius: radius.pill,
+                        backgroundColor: ON_ARTWORK.tonal,
+                      },
+                    ]}>
+                    <Text style={styles.skipIntroText}>Skip Intro</Text>
+                  </PlayerPressableScale>
+                )}
+                <BottomBar
+                  positionSec={positionSec}
+                  durationSec={durationSec}
+                  rate={rate}
+                  onSeek={handleSeek}
+                  onCycleRate={handleCycleRate}
+                  previewFor={previewFor}
+                  displayMode={displayMode}
+                  onCycleDisplayMode={handleCycleDisplayMode}
+                  markers={seekbarMarkers}
+                  loopRange={abLoopFractions(abLoop, durationSec)}
+                  abLoopLabel={abLoop.kind === 'active' ? 'A⇄B' : abLoop.kind === 'a-set' ? 'A…' : 'A-B'}
+                  abLoopActive={abLoop.kind === 'active'}
+                  onToggleAbLoop={handleToggleAbLoop}
+                />
+              </View>
               {snackbarVisible && (
                 <View style={styles.snackbarContainer}>
                   <ResumeSnackbar
@@ -1447,7 +1552,12 @@ export default function PlayerScreen() {
           </PlayerGestures>
 
           {/* Layer 4: Gesture indicators (pointer-events none, always on top) */}
-          <GestureIndicators boostActive={boostActive} seekFlash={seekFlash} />
+          <GestureIndicators
+            boostActive={boostActive}
+            seekFlash={seekFlash}
+            seekStepSec={doubleTapSec}
+            boostRate={boostRate}
+          />
           <PanIndicators
             levelHud={levelHud}
             scrubHud={scrubHud}
@@ -1524,6 +1634,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  skipIntroPill: {
+    alignSelf: 'flex-end',
+    minHeight: 36,
+    paddingHorizontal: 12,
+    justifyContent: 'center',
+  },
+  skipIntroText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#fff',
   },
   snackbarContainer: {
     position: 'absolute',

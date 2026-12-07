@@ -1,4 +1,5 @@
 // src/components/player/bottom-bar.tsx
+import type { ComponentProps } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import type { DisplayMode } from '@/player/zoom';
@@ -38,6 +39,10 @@ interface BottomBarProps {
   onCycleDisplayMode: () => void;
   /** 0-1 fractions marking saved moments, passed through to the seekbar. */
   markers?: number[];
+  loopRange?: ComponentProps<typeof Seekbar>['loopRange'];
+  abLoopLabel?: string;
+  abLoopActive?: boolean;
+  onToggleAbLoop?: () => void;
 }
 
 export function BottomBar({
@@ -50,8 +55,12 @@ export function BottomBar({
   displayMode,
   onCycleDisplayMode,
   markers,
+  loopRange,
+  abLoopLabel,
+  abLoopActive,
+  onToggleAbLoop,
 }: BottomBarProps) {
-  const { spacing, radius } = useTheme();
+  const { colors, spacing, radius } = useTheme();
 
   const rateLabel = `${rate}×`;
 
@@ -65,6 +74,7 @@ export function BottomBar({
         onSeek={onSeek}
         previewFor={previewFor}
         markers={markers}
+        loopRange={loopRange}
       />
       <View style={styles.row}>
         <Text style={styles.timeText}>
@@ -74,16 +84,31 @@ export function BottomBar({
           {formatTime(durationSec)}
         </Text>
         <View style={styles.rightControls}>
+          {onToggleAbLoop && (
+            <PlayerPressableScale
+              onPress={onToggleAbLoop}
+              style={[
+                styles.chip,
+                {
+                  backgroundColor: abLoopActive ? colors.primary : ON_ARTWORK.tonal,
+                  borderRadius: radius.pill,
+                },
+              ]}>
+              <Text style={[styles.chipText, abLoopActive && { color: colors.onPrimary }]}>
+                {abLoopLabel ?? 'A-B'}
+              </Text>
+            </PlayerPressableScale>
+          )}
           <ChromeButton onPress={onCycleDisplayMode} size={36}>
             <MaterialIcons name={MODE_ICON[displayMode]} size={20} color="#fff" />
           </ChromeButton>
           <PlayerPressableScale
             onPress={() => onCycleRate(nextRate(rate))}
             style={[
-              styles.speedChip,
+              styles.chip,
               { backgroundColor: ON_ARTWORK.tonal, borderRadius: radius.pill },
             ]}>
-            <Text style={styles.speedText}>{rateLabel}</Text>
+            <Text style={styles.chipText}>{rateLabel}</Text>
           </PlayerPressableScale>
         </View>
       </View>
@@ -111,13 +136,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
-  speedChip: {
+  chip: {
     height: 36,
     paddingHorizontal: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  speedText: {
+  chipText: {
     fontSize: 13,
     fontWeight: '700',
     color: '#fff',

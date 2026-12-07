@@ -8,6 +8,8 @@ import Animated, {
   withSequence,
 } from 'react-native-reanimated';
 
+import { DEFAULT_PLAYER_PREFS } from '@/player/player-prefs';
+
 const FADE_DURATION_MS = 150;
 const HOLD_DURATION_MS = 600;
 
@@ -18,9 +20,16 @@ type SeekFlash =
 interface GestureIndicatorsProps {
   boostActive: boolean;
   seekFlash: SeekFlash | null;
+  seekStepSec?: number;
+  boostRate?: number;
 }
 
-export function GestureIndicators({ boostActive, seekFlash }: GestureIndicatorsProps) {
+export function GestureIndicators({
+  boostActive,
+  seekFlash,
+  seekStepSec = DEFAULT_PLAYER_PREFS.doubleTapSec,
+  boostRate = DEFAULT_PLAYER_PREFS.boostRate,
+}: GestureIndicatorsProps) {
   const boostOpacity = useSharedValue(0);
   const seekOpacity = useSharedValue(0);
 
@@ -53,18 +62,18 @@ export function GestureIndicators({ boostActive, seekFlash }: GestureIndicatorsP
   const isCenter = kind === 'center';
   const label =
     kind === 'left'
-      ? '« 10s'
+      ? `« ${seekStepSec}s`
       : kind === 'right'
-        ? '10s »'
+        ? `${seekStepSec}s »`
         : seekFlash && seekFlash.kind === 'center'
           ? seekFlash.glyph
           : '';
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      {/* 2× boost pill — top-center */}
+      {/* Boost pill — top-center */}
       <Animated.View style={[styles.boostPill, boostAnimStyle]}>
-        <Text style={styles.pillText}>{'2× ►►'}</Text>
+        <Text style={styles.pillText}>{`${boostRate}× ►►`}</Text>
       </Animated.View>
 
       {/* Flash — seek pill (left/right thirds) or play/pause glyph (center third) */}

@@ -17,6 +17,8 @@ import { formatBytes } from '@/moments/restore-moments';
 import { useBackgroundPlay } from '@/player/use-background-play';
 import { usePictureInPicture } from '@/player/use-pip';
 import { useAutoplayNext } from '@/player/use-autoplay-next';
+import { BOOST_RATE_OPTIONS, DOUBLE_TAP_OPTIONS, SKIP_INTRO_OPTIONS } from '@/player/player-prefs';
+import { usePlayerPrefs } from '@/player/use-player-prefs';
 import { useSubtitleSize } from '@/player/use-subtitle-size';
 import { openAllFilesAccessSettings } from '@/subtitles/storage-access';
 import { useTheme } from '@/theme/theme-provider';
@@ -26,11 +28,17 @@ const SIZES: SubtitleSize[] = ['s', 'm', 'l', 'xl'];
 export default function PlayerSettingsScreen() {
   const router = useRouter();
   const db = useSQLiteContext();
-  const { colors, spacing, radius } = useTheme();
+  const { spacing } = useTheme();
   const { backgroundPlay, setBackgroundPlay } = useBackgroundPlay();
   const { pictureInPicture, setPictureInPicture } = usePictureInPicture();
   const { autoplayNext, setAutoplayNext } = useAutoplayNext();
   const { subtitleSize, setSubtitleSize } = useSubtitleSize();
+  const {
+    doubleTapSec, setDoubleTapSec,
+    boostRate, setBoostRate,
+    skipIntroSec, setSkipIntroSec,
+    rememberSpeed, setRememberSpeed,
+  } = usePlayerPrefs();
 
   // `momentsDirIsShared()` is not a pure read — through `ensureMomentsDir()`
   // it creates directories and a `.nomedia` file — so it must not run during
@@ -154,43 +162,98 @@ export default function PlayerSettingsScreen() {
         </SettingsGroup>
 
         <SettingsGroup insetDividers={false}>
-          <View style={{ padding: spacing.md, gap: spacing.sm }}>
-            <AppText variant="body" style={{ color: colors.onSurface }}>
-              Subtitle text size
-            </AppText>
-            <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-              {SIZES.map((key) => {
-                const active = key === subtitleSize;
-                return (
-                  <Pressable
-                    key={key}
-                    onPress={() => void setSubtitleSize(key)}
-                    style={{
-                      flex: 1,
-                      minHeight: 44,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      borderRadius: radius.pill,
-                      backgroundColor: active
-                        ? (colors.primary ?? '#90caf9')
-                        : (colors.surfaceContainerHigh ?? colors.surfaceVariant ?? '#222'),
-                    }}>
-                    <AppText
-                      variant="label"
-                      style={{
-                        color: active
-                          ? (colors.onPrimary ?? '#000')
-                          : (colors.onSurfaceVariant ?? '#aaa'),
-                      }}>
-                      {key.toUpperCase()}
-                    </AppText>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
+          <PlayerSettingChips
+            label="Subtitle text size"
+            options={SIZES}
+            selected={subtitleSize}
+            formatOption={(size) => size.toUpperCase()}
+            onSelect={setSubtitleSize}
+          />
+        </SettingsGroup>
+
+        <SettingsGroup insetDividers={false}>
+          <PlayerSettingChips
+            label="Double-tap seek"
+            options={DOUBLE_TAP_OPTIONS}
+            selected={doubleTapSec}
+            formatOption={(sec) => `${sec}s`}
+            onSelect={setDoubleTapSec}
+          />
+          <PlayerSettingChips
+            label="Hold-to-boost speed"
+            options={BOOST_RATE_OPTIONS}
+            selected={boostRate}
+            formatOption={(rate) => `${rate}×`}
+            onSelect={setBoostRate}
+          />
+          <PlayerSettingChips
+            label="Skip intro"
+            options={SKIP_INTRO_OPTIONS}
+            selected={skipIntroSec}
+            formatOption={(sec) => sec === 0 ? 'Off' : `+${sec}s`}
+            onSelect={setSkipIntroSec}
+          />
+          <SettingSwitch
+            label="Keep speed across episodes"
+            value={rememberSpeed}
+            onValueChange={setRememberSpeed}
+          />
         </SettingsGroup>
       </ScrollView>
     </Screen>
+  );
+}
+
+function PlayerSettingChips<T extends string | number>({
+  label,
+  options,
+  selected,
+  formatOption,
+  onSelect,
+}: {
+  label: string;
+  options: readonly T[];
+  selected: T;
+  formatOption: (option: T) => string;
+  onSelect: (option: T) => void;
+}) {
+  const { colors, spacing, radius } = useTheme();
+
+  return (
+    <View style={{ padding: spacing.md, gap: spacing.sm }}>
+      <AppText variant="body" style={{ color: colors.onSurface }}>{label}</AppText>
+      <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+        {options.map((option) => {
+          const active = selected === option;
+          return (
+            <Pressable
+              key={option}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              onPress={() => onSelect(option)}
+              style={{
+                flex: 1,
+                minHeight: 44,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: radius.pill,
+                backgroundColor: active
+                  ? (colors.primary ?? '#90caf9')
+                  : (colors.surfaceContainerHigh ?? colors.surfaceVariant ?? '#222'),
+              }}>
+              <AppText
+                variant="label"
+                style={{
+                  color: active
+                    ? (colors.onPrimary ?? '#000')
+                    : (colors.onSurfaceVariant ?? '#aaa'),
+                }}>
+                {formatOption(option)}
+              </AppText>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
   );
 }

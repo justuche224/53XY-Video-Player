@@ -1,4 +1,4 @@
-import { applyLengthFilter, EMPTY_FILTER, type LibraryFilter } from '../filter-videos';
+import { applyFilters, applyFolderFilter, applyLengthFilter, EMPTY_FILTER, type LibraryFilter } from '../filter-videos';
 import type { LibraryVideo } from '../types';
 
 const v = (id: string, durationMs: number | null): LibraryVideo => ({
@@ -44,5 +44,29 @@ describe('applyLengthFilter', () => {
   it('never hides videos with unknown (null) duration', () => {
     const f: LibraryFilter = { minDurationMs: 1_000_000, maxDurationMs: 2_000_000, namePatterns: [], ignoredFolders: [] };
     expect(ids(applyLengthFilter(vids, f))).toContain('d');
+  });
+});
+
+describe('folder inclusion', () => {
+  const movie = v('movie', 3_600_000);
+  const clip = { ...v('clip', 10_000), folder: 'Clips' };
+  const videos = [movie, clip];
+
+  it('keeps only videos in selected folders', () => {
+    expect(applyFolderFilter(videos, ['Movies'], 'include')).toEqual([movie]);
+    expect(applyFolderFilter(videos, ['Missing'], 'include')).toEqual([]);
+  });
+
+  it('passes through when no folders are selected', () => {
+    expect(applyFolderFilter(videos, [], 'include')).toBe(videos);
+  });
+
+  it('honors inclusion when composing library filters', () => {
+    expect(applyFilters(videos, {
+      ...EMPTY_FILTER,
+      minDurationMs: 60_000,
+      ignoredFolders: ['Clips'],
+      folderMode: 'include',
+    })).toEqual([]);
   });
 });

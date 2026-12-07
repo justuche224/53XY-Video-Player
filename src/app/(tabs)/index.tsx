@@ -3,7 +3,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, RefreshControl, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { BackHandler, Pressable, RefreshControl, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -34,7 +34,7 @@ import { resolveLastPlayed } from '@/player/resume-last';
 import { selectionQueueIds } from '@/player/queue';
 import { stashQueue } from '@/player/queue-store';
 import { TAB_BAR_CLEARANCE } from '@/components/tab-bar';
-import { filterGroups } from '@/library/filter-groups';
+import { filterGroups, filterGroupsByWatchState, type WatchFilter } from '@/library/filter-groups';
 import { sortGroups, SORT_KEYS, type SortDir, type SortKey } from '@/library/sort-groups';
 import { useLibrary } from '@/library/use-library';
 import { deleteVideos, shareVideos } from '@/library/media-actions';
@@ -48,6 +48,12 @@ import { useTheme } from '@/theme/theme-provider';
 
 type Mode = 'name' | 'folder';
 type Layout = 'grid' | 'list';
+
+const WATCH_FILTERS: { value: WatchFilter; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'in-progress', label: 'In progress' },
+  { value: 'unwatched', label: 'Unwatched' },
+];
 
 function groupPercent(group: Group, progress: ProgressMap): number {
   // Show the most-recently-watched item's progress on the group. Finished items
@@ -70,7 +76,7 @@ function newestVideo(videos: LibraryVideo[]): LibraryVideo | null {
 }
 
 export default function LibraryScreen() {
-  const { colors, spacing, isDark } = useTheme();
+  const { colors, radius, spacing, isDark } = useTheme();
   const db = useSQLiteContext();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -78,12 +84,14 @@ export default function LibraryScreen() {
   const [mode, setMode] = useState<Mode>('name');
   const [layout, setLayout] = useState<Layout>('grid');
   const [query, setQuery] = useState('');
+  const [watchFilter, setWatchFilter] = useState<WatchFilter>('all');
   const [sortKey, setSortKey] = useState<SortKey>('name');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [sortOpen, setSortOpen] = useState(false);
   const [progress, setProgress] = useState<ProgressMap>(new Map());
   const { status, refreshing, groups } = useLibrary(mode);
   const { videos, reload } = useLibraryData();
+  const libraryVideos = useMemo(() => groups.flatMap((group) => group.items), [groups]);
   const { requestVideoAccess } = useMediaAccess();
   const [resumeTarget, setResumeTarget] = useState<LibraryVideo | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
@@ -195,14 +203,14 @@ export default function LibraryScreen() {
       getHistory(db)
         .then((rows) => {
           if (cancelled) return;
-          const byId = new Map(videos.map((v) => [v.id, v]));
+          const byId = new Map(libraryVideos.map((v) => [v.id, v]));
           setResumeTarget(resolveLastPlayed(rows, byId));
         })
         .catch(() => {});
       return () => {
         cancelled = true;
       };
-    }, [db, status, videos]),
+    }, [db, status, libraryVideos]),
   );
 
   const onMode = useCallback((v: Mode) => { setMode(v); setSetting(db, 'mode', v); }, [db]);
@@ -219,8 +227,11 @@ export default function LibraryScreen() {
   );
 
   const visible = useMemo(
-    () => sortGroups(filterGroups(groups, query), { key: sortKey, dir: sortDir }),
-    [groups, query, sortKey, sortDir],
+    () => sortGroups(
+      filterGroupsByWatchState(filterGroups(groups, query), progress, watchFilter),
+      { key: sortKey, dir: sortDir },
+    ),
+    [groups, query, progress, watchFilter, sortKey, sortDir],
   );
 
   const onScroll = useCallback(
@@ -236,9 +247,13 @@ export default function LibraryScreen() {
   );
 
   // The hero shows what you were watching; failing that, the newest thing you have.
-  const latestVideo = useMemo(() => newestVideo(videos), [videos]);
-  const heroVideo = resumeTarget ?? latestVideo;
-  const heroKind: HeroKind = resumeTarget ? 'continue' : 'recent';
+  const latestVideo = useMemo(() => newestVideo(libraryVideos), [libraryVideos]);
+  const resumeVideo = useMemo(
+    () => libraryVideos.find((video) => video.id === resumeTarget?.id),
+    [libraryVideos, resumeTarget],
+  );
+  const heroVideo = resumeVideo ?? latestVideo;
+  const heroKind: HeroKind = resumeVideo ? 'continue' : 'recent';
 
   const groupOf = useCallback(
     (video: LibraryVideo) => groups.find((g) => g.items.some((it) => it.id === video.id)),
@@ -360,6 +375,40 @@ export default function LibraryScreen() {
           />
         )}
       </View>
+      {status === 'ready' && groups.length > 0 ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginVertical: spacing.md }}>
+          {WATCH_FILTERS.map(({ value, label }) => {
+            const selected = value === watchFilter;
+            return (
+              <Pressable
+                key={value}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onPress={() => {
+                  if (selected) return;
+                  setWatchFilter(value);
+                  setSelectedKeys(new Set());
+                }}
+                style={{
+                  minHeight: 44,
+                  justifyContent: 'center',
+                  paddingHorizontal: spacing.md,
+                  borderRadius: radius.pill,
+                  backgroundColor: selected
+                    ? (colors.secondaryContainer ?? colors.primary)
+                    : (colors.surfaceContainerHigh ?? colors.surfaceVariant),
+                }}
+              >
+                <AppText variant="label" color={selected
+                  ? (colors.onSecondaryContainer ?? colors.onPrimary)
+                  : (colors.onSurfaceVariant ?? colors.onSurface)}>
+                  {label}
+                </AppText>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
       {showHint ? (
         <View style={{ marginHorizontal: gutter, marginTop: spacing.md }}>
           <HintChip

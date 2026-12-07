@@ -1,10 +1,11 @@
-import { Stack } from 'expo-router';
+import * as Linking from 'expo-linking';
+import { Stack, useGlobalSearchParams, useNavigationContainerRef, usePathname, useRouter } from 'expo-router';
 import { SQLiteProvider, type SQLiteDatabase } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useFonts, SpaceGrotesk_600SemiBold, SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { ErrorBoundary } from '@/components/error-boundary';
 import { runMigrations } from '@/db/migrate';
@@ -15,6 +16,7 @@ import { ThumbnailSweep } from '@/media/thumbnail-sweep';
 import { OnboardingGate } from '@/onboarding/onboarding-gate';
 import { OnboardingProvider, useOnboarding } from '@/onboarding/onboarding-provider';
 import { MediaAccessProvider } from '@/permissions/media-access-provider';
+import { parseExternalVideoIntent } from '@/player/external-intent';
 import { ThemeProvider, useTheme } from '@/theme/theme-provider';
 
 SplashScreen.preventAutoHideAsync();
@@ -32,6 +34,67 @@ async function onDbInit(db: SQLiteDatabase) {
 function ThemedStatusBar() {
   const { isDark } = useTheme();
   return <StatusBar style={isDark ? 'light' : 'dark'} />;
+}
+
+function ExternalIntentHandler() {
+  const router = useRouter();
+  const navigation = useNavigationContainerRef();
+  const handledInitialUrl = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    let openedFromEvent = false;
+    let pendingUri: string | null = null;
+
+    const navigationSubscription = navigation.addListener('state', () => {
+      pendingUri = null;
+    });
+
+    const openVideo = ({ uri, title }: NonNullable<ReturnType<typeof parseExternalVideoIntent>>) => {
+      const current = navigation.getCurrentRoute() as {
+        name: string;
+        params?: { external?: string; uri?: string };
+      } | undefined;
+      if (
+        pendingUri === uri ||
+        (current?.name === 'player' && current.params?.external === '1' && current.params.uri === uri)
+      ) {
+        return;
+      }
+      pendingUri = uri;
+      router.push({ pathname: '/player', params: { videoId: uri, uri, title, external: '1' } });
+    };
+
+    const subscription = Linking.addEventListener('url', ({ url }) => {
+      const parsed = parseExternalVideoIntent(url);
+      if (!parsed) return;
+
+      openedFromEvent = true;
+      openVideo(parsed);
+    });
+
+    void Linking.getInitialURL().then((url) => {
+      if (!active || handledInitialUrl.current) return;
+      handledInitialUrl.current = true;
+      if (openedFromEvent) return;
+      const parsed = parseExternalVideoIntent(url);
+      if (parsed) openVideo(parsed);
+    }).catch((error) => console.warn('[external-intent] failed to read initial URL:', error));
+
+    return () => {
+      active = false;
+      subscription.remove();
+      navigationSubscription();
+    };
+  }, [navigation, router]);
+
+  return null;
+}
+
+function LibraryOnboardingGate() {
+  const pathname = usePathname();
+  const { external } = useGlobalSearchParams<{ external?: string }>();
+  return pathname === '/player' && external === '1' ? null : <OnboardingGate />;
 }
 
 /**
@@ -88,7 +151,7 @@ export default function RootLayout() {
                 <GatedLibraryProvider>
                   <ThemeProvider>
                     <SplashGate />
-                    <OnboardingGate />
+                    <LibraryOnboardingGate />
                     <ThemedStatusBar />
                     <ThumbnailSweep />
                     <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
@@ -104,6 +167,7 @@ export default function RootLayout() {
                       <Stack.Screen name="settings/hidden-folders" />
                       <Stack.Screen name="settings/about" />
                     </Stack>
+                    <ExternalIntentHandler />
                   </ThemeProvider>
                 </GatedLibraryProvider>
               </MediaAccessProvider>

@@ -1,8 +1,8 @@
 // src/app/group.tsx
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BackHandler, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, BackHandler, Pressable, StyleSheet, View } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -21,6 +21,7 @@ import { getProgressMap, setVideosPlayedState, type ProgressMap } from '@/db/pro
 import { setManualGroup } from '@/db/manual-groups-repo';
 import { resolveLastPlayed } from '@/player/resume-last';
 import { stashQueue } from '@/player/queue-store';
+import { buildSeasonRows, type Season, type SeasonRow } from '@/library/group-seasons';
 import { useGroups } from '@/library/use-groups';
 import { useLibraryData } from '@/library/library-provider';
 import { deleteVideos, shareVideos } from '@/library/media-actions';
@@ -37,6 +38,9 @@ export default function GroupDetailScreen() {
   const { groups, loading } = useGroups(mode === 'folder' ? 'folder' : 'name');
   const { reload } = useLibraryData();
   const [progress, setProgress] = useState<ProgressMap>(new Map());
+  const [collapsedSeasons, setCollapsedSeasons] = useState<ReadonlySet<Season>>(new Set());
+  const watchUpdateInFlight = useRef(false);
+  const [updatingWatchState, setUpdatingWatchState] = useState(false);
   const [resume, setResume] = useState<LibraryVideo | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [infoVideoId, setInfoVideoId] = useState<string | null>(null);
@@ -44,6 +48,40 @@ export default function GroupDetailScreen() {
   const [ungroupVideoIds, setUngroupVideoIds] = useState<string[]>([]);
 
   const group = useMemo(() => groups.find((g) => g.key === key), [groups, key]);
+  const seasonRows = useMemo(
+    () => buildSeasonRows(group?.items ?? [], progress, collapsedSeasons),
+    [group?.items, progress, collapsedSeasons],
+  );
+
+  useEffect(() => {
+    setCollapsedSeasons(new Set());
+  }, [key, mode]);
+
+  const toggleSeason = (season: Season) => {
+    setCollapsedSeasons((previous) => {
+      const next = new Set(previous);
+      if (next.has(season)) next.delete(season);
+      else next.add(season);
+      return next;
+    });
+  };
+
+  const updateWatchState = async (ids: string[], markPlayed: boolean) => {
+    if (watchUpdateInFlight.current) return false;
+    watchUpdateInFlight.current = true;
+    setUpdatingWatchState(true);
+    try {
+      await setVideosPlayedState(db, ids, markPlayed, Date.now());
+      setProgress(await getProgressMap(db));
+      return true;
+    } catch {
+      Alert.alert('Error', 'Could not update watched status.');
+      return false;
+    } finally {
+      watchUpdateInFlight.current = false;
+      setUpdatingWatchState(false);
+    }
+  };
 
   // Clear selection on back press
   useEffect(() => {
@@ -123,11 +161,44 @@ export default function GroupDetailScreen() {
 
   return (
     <Screen edges={['left', 'right']}>
-      <FlashList
-        data={group?.items ?? []}
-        keyExtractor={(v) => v.id}
-        extraData={{ selectedIds, progress }}
-        renderItem={({ item }) => {
+      <FlashList<SeasonRow>
+        data={seasonRows}
+        keyExtractor={(row) => row.key}
+        getItemType={(r) => r.kind}
+        extraData={{ selectedIds, progress, updatingWatchState }}
+        renderItem={({ item: row }) => {
+          if (row.kind === 'header') {
+            return (
+              <View style={[styles.seasonHeader, { gap: spacing.sm, paddingVertical: spacing.sm }]}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: !row.collapsed }}
+                  onPress={() => toggleSeason(row.season)}
+                  style={[styles.seasonDisclosure, { gap: spacing.sm }]}
+                >
+                  <Ionicons
+                    name={row.collapsed ? 'chevron-forward' : 'chevron-down'}
+                    size={18}
+                    color={colors.onSurfaceVariant}
+                  />
+                  <View style={styles.seasonLabel}>
+                    <AppText variant="title">{row.label}</AppText>
+                    <AppText variant="meta" color={colors.onSurfaceVariant}>
+                      {row.watchedCount} / {row.totalCount} watched
+                    </AppText>
+                  </View>
+                </Pressable>
+                <IconButton
+                  name={row.allWatched ? 'checkmark-done-circle' : 'checkmark-done-circle-outline'}
+                  accessibilityLabel={`Mark ${row.label} ${row.allWatched ? 'unwatched' : 'watched'}`}
+                  disabled={updatingWatchState}
+                  onPress={() => void updateWatchState(row.items.map((video) => video.id), !row.allWatched)}
+                />
+              </View>
+            );
+          }
+
+          const item = row.video;
           const isSelectionMode = selectedIds.size > 0;
           const selected = selectedIds.has(item.id);
 
@@ -217,18 +288,9 @@ export default function GroupDetailScreen() {
               icon: watchToggle.markPlayed ? 'checkmark-done-circle-outline' : 'ellipse-outline',
               label: watchToggle.label,
               onPress: async () => {
-                const ids = Array.from(selectedIds);
-                await setVideosPlayedState(db, ids, watchToggle.markPlayed, Date.now());
-                setSelectedIds(new Set());
-                setProgress((prev) => {
-                  const next = new Map(prev);
-                  for (const id of ids) {
-                    if (watchToggle.markPlayed)
-                      next.set(id, { percent: 1, positionMs: 0, completed: true });
-                    else next.delete(id);
-                  }
-                  return next;
-                });
+                if (await updateWatchState(Array.from(selectedIds), watchToggle.markPlayed)) {
+                  setSelectedIds((current) => current === selectedIds ? new Set() : current);
+                }
               },
             },
             {
@@ -283,4 +345,7 @@ export default function GroupDetailScreen() {
 const styles = StyleSheet.create({
   bleed: { overflow: 'hidden' },
   back: { position: 'absolute', zIndex: 10 },
+  seasonHeader: { flexDirection: 'row', alignItems: 'center' },
+  seasonDisclosure: { flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 44 },
+  seasonLabel: { flex: 1 },
 });

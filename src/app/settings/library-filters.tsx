@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { AppBar } from '@/components/app-bar';
@@ -13,6 +13,13 @@ import { applyFilters } from '@/library/filter-videos';
 import { useFilterSettings } from '@/library/filter-settings';
 import { useAllVideos } from '@/library/use-all-videos';
 import { useTheme } from '@/theme/theme-provider';
+
+const DURATION_PRESETS = [
+  { label: 'All videos', minMs: null },
+  { label: 'Movies 45m+', minMs: 2_700_000 },
+  { label: 'Episodes 15m+', minMs: 900_000 },
+  { label: 'Hide < 1m', minMs: 60_000 },
+];
 
 const MIN_PRESETS: LengthPreset[] = [
   { label: '10s', ms: 10_000 }, { label: '30s', ms: 30_000 },
@@ -34,8 +41,8 @@ function LabelRow({ icon, text }: { icon: keyof typeof Ionicons.glyphMap; text: 
 
 export default function LibraryFiltersScreen() {
   const router = useRouter();
-  const { colors, spacing } = useTheme();
-  const { filter, setMin, setMax, addNamePattern, removeNamePattern } = useFilterSettings();
+  const { colors, radius, spacing } = useTheme();
+  const { filter, setMin, setMax, applyPreset, addNamePattern, removeNamePattern } = useFilterSettings();
   const [dialog, setDialog] = useState<'min' | 'max' | null>(null);
   const allVideos = useAllVideos();
   const hidden = useMemo(
@@ -47,6 +54,31 @@ export default function LibraryFiltersScreen() {
     <Screen style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.lg }}>
       <AppBar title="Library filters" variant="detail" onBack={() => router.back()} />
       <ScrollView contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.xl * 2 }} bounces overScrollMode="always">
+        <LabelRow icon="flash-outline" text="Duration presets" />
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
+          {DURATION_PRESETS.map(({ label, minMs }) => {
+            const selected = filter.minDurationMs === minMs && filter.maxDurationMs === null;
+            return (
+              <Pressable
+                key={label}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onPress={() => applyPreset(minMs, null)}
+                style={{
+                  minHeight: 44,
+                  justifyContent: 'center',
+                  paddingHorizontal: spacing.md,
+                  borderRadius: radius.pill,
+                  backgroundColor: selected ? colors.primary : colors.surfaceVariant,
+                }}
+              >
+                <AppText variant="label" color={selected ? colors.onPrimary : colors.onSurface}>
+                  {label}
+                </AppText>
+              </Pressable>
+            );
+          })}
+        </View>
         <LabelRow icon="time-outline" text="Hide videos shorter than" />
         <FilterChips presets={MIN_PRESETS} value={filter.minDurationMs} onSelect={setMin} onCustom={() => setDialog('min')} />
         <LabelRow icon="hourglass-outline" text="Hide videos longer than" />

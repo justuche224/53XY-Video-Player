@@ -272,10 +272,13 @@ export function useSubtitles({
     setCandidates([]);
     setDelayMsState(0);
     delayRef.current = 0;
-    if (!videoId || !videoUri) return;
+    if (!videoUri) return;
 
     (async () => {
-      const prefs = await getSubtitlePrefs(db, videoId);
+      // An external video can discover sidecars without a library ID to persist.
+      const prefs = videoId
+        ? await getSubtitlePrefs(db, videoId)
+        : { uri: null, delayMs: 0 };
       if (cancelled) return;
       setDelayMsState(prefs.delayMs);
       delayRef.current = prefs.delayMs;
