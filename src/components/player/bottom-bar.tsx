@@ -35,10 +35,15 @@ interface BottomBarProps {
   onCycleRate: (newRate: number) => void;
   /** Scrub-preview lookup passed through to the seekbar. */
   previewFor?: (sec: number) => string | null;
+  /** Saved-moment note lookup passed through to the seekbar scrub bubble. */
+  momentNoteFor?: (sec: number) => string | null;
   displayMode: DisplayMode;
   onCycleDisplayMode: () => void;
   /** 0-1 fractions marking saved moments, passed through to the seekbar. */
   markers?: number[];
+  hasMoments?: boolean;
+  onPrevMoment?: () => void;
+  onNextMoment?: () => void;
   loopRange?: ComponentProps<typeof Seekbar>['loopRange'];
   abLoopLabel?: string;
   abLoopActive?: boolean;
@@ -52,9 +57,13 @@ export function BottomBar({
   onSeek,
   onCycleRate,
   previewFor,
+  momentNoteFor,
   displayMode,
   onCycleDisplayMode,
   markers,
+  hasMoments,
+  onPrevMoment,
+  onNextMoment,
   loopRange,
   abLoopLabel,
   abLoopActive,
@@ -73,6 +82,7 @@ export function BottomBar({
         durationSec={durationSec}
         onSeek={onSeek}
         previewFor={previewFor}
+        momentNoteFor={momentNoteFor}
         markers={markers}
         loopRange={loopRange}
       />
@@ -84,6 +94,25 @@ export function BottomBar({
           {formatTime(durationSec)}
         </Text>
         <View style={styles.rightControls}>
+          {hasMoments && (onPrevMoment || onNextMoment) && (
+            <View
+              style={[
+                styles.momentNavGroup,
+                { backgroundColor: ON_ARTWORK.tonal, borderRadius: radius.pill },
+              ]}>
+              {onPrevMoment && (
+                <PlayerPressableScale onPress={onPrevMoment} style={styles.momentNavButton}>
+                  <MaterialIcons name="chevron-left" size={18} color="#fff" />
+                </PlayerPressableScale>
+              )}
+              <MaterialIcons name="bookmark" size={14} color="rgba(255,255,255,0.8)" />
+              {onNextMoment && (
+                <PlayerPressableScale onPress={onNextMoment} style={styles.momentNavButton}>
+                  <MaterialIcons name="chevron-right" size={18} color="#fff" />
+                </PlayerPressableScale>
+              )}
+            </View>
+          )}
           {onToggleAbLoop && (
             <PlayerPressableScale
               onPress={onToggleAbLoop}
@@ -134,7 +163,19 @@ const styles = StyleSheet.create({
     marginLeft: 'auto',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 8,
+  },
+  momentNavGroup: {
+    height: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 4,
+  },
+  momentNavButton: {
+    height: 36,
+    width: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   chip: {
     height: 36,

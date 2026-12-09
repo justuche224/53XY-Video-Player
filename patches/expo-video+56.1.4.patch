@@ -1,3 +1,21 @@
+diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/VideoModule.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/VideoModule.kt
+index 0000000..1111111 100644
+--- a/node_modules/expo-video/android/src/main/java/expo/modules/video/VideoModule.kt
++++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/VideoModule.kt
+@@ -162,6 +162,13 @@ class VideoModule : Module() {
+           }
+         }
+ 
++      Property("audioSessionId")
++        .get { ref: VideoPlayer ->
++          runBlocking(appContext.mainQueue.coroutineContext) {
++            ref.player.audioSessionId
++          }
++        }
++
+       Property("currentOffsetFromLive")
+         .get { ref: VideoPlayer ->
+           runBlocking(appContext.mainQueue.coroutineContext) {
 diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/player/PlayerEvent.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/player/PlayerEvent.kt
 index 5fcf3e5..c1831f9 100644
 --- a/node_modules/expo-video/android/src/main/java/expo/modules/video/player/PlayerEvent.kt
@@ -165,6 +183,23 @@ index 460fb7b..ac26191 100644
  }
  
  @OptIn(UnstableApi::class)
+diff --git a/node_modules/expo-video/build/VideoPlayer.types.d.ts b/node_modules/expo-video/build/VideoPlayer.types.d.ts
+index 0000000..1111111 100644
+--- a/node_modules/expo-video/build/VideoPlayer.types.d.ts
++++ b/node_modules/expo-video/build/VideoPlayer.types.d.ts
+@@ -164,6 +164,12 @@ export declare class VideoPlayer extends SharedObject<VideoPlayerEvents> {
+      * @platform ios
+      */
+     audioTrack: AudioTrack | null;
++    /**
++     * Android ExoPlayer audio session ID for attaching audio effects (e.g. LoudnessEnhancer).
++     * Patched in locally; not upstream expo-video.
++     * @platform android
++     */
++    readonly audioSessionId?: number;
+     /**
+      * An array of audio tracks available for the current video.
+      *
 diff --git a/node_modules/expo-video/build/VideoPlayerEvents.types.d.ts b/node_modules/expo-video/build/VideoPlayerEvents.types.d.ts
 index 2de2f7b..48380ad 100644
 --- a/node_modules/expo-video/build/VideoPlayerEvents.types.d.ts

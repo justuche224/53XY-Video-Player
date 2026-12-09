@@ -18,12 +18,22 @@ interface SeekbarProps {
   onSeek: (sec: number) => void;
   /** When set, dragging shows a preview bubble above the thumb. */
   previewFor?: (sec: number) => string | null;
+  /** Optional saved-moment note lookup shown in the scrub preview bubble. */
+  momentNoteFor?: (sec: number) => string | null;
   /** 0-1 fractions marking saved moments. Presentational only — not interactive. */
   markers?: number[];
   loopRange?: { start: number; end: number | null } | null;
 }
 
-export function Seekbar({ positionSec, durationSec, onSeek, previewFor, markers, loopRange }: SeekbarProps) {
+export function Seekbar({
+  positionSec,
+  durationSec,
+  onSeek,
+  previewFor,
+  momentNoteFor,
+  markers,
+  loopRange,
+}: SeekbarProps) {
   const { colors } = useTheme();
 
   // Layout width stored in a shared value so it is worklet-accessible
@@ -121,9 +131,13 @@ export function Seekbar({ positionSec, durationSec, onSeek, previewFor, markers,
           barWidth.value = e.nativeEvent.layout.width;
           setBarWidthJs(e.nativeEvent.layout.width);
         }}>
-        {previewFor && dragSec !== null && (
+        {(previewFor || momentNoteFor) && dragSec !== null && (
           <View style={[styles.bubbleAnchor, { left: bubbleLeft }]} pointerEvents="none">
-            <PreviewBubble targetSec={dragSec} frameUri={previewFor(dragSec)} />
+            <PreviewBubble
+              targetSec={dragSec}
+              frameUri={previewFor?.(dragSec) ?? null}
+              momentNote={momentNoteFor?.(dragSec) ?? null}
+            />
           </View>
         )}
         {/* track */}

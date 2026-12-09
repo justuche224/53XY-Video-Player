@@ -10,14 +10,22 @@ interface PreviewBubbleProps {
   targetSec: number;
   /** Frame to show; null → timestamp-only bubble (never a misleading frame). */
   frameUri: string | null;
+  /** Optional saved moment note shown beneath the timestamp while scrubbing near a moment. */
+  momentNote?: string | null;
 }
 
 /** Frame + timestamp bubble shown above the seekbar thumb while dragging. */
-export function PreviewBubble({ targetSec, frameUri }: PreviewBubbleProps) {
+export function PreviewBubble({ targetSec, frameUri, momentNote }: PreviewBubbleProps) {
+  const trimmedNote = momentNote?.trim();
   return (
     <View style={styles.bubble}>
       {frameUri && <PreviewFrameImage uri={frameUri} style={styles.frame} />}
       <Text style={styles.time}>{formatTime(targetSec)}</Text>
+      {trimmedNote ? (
+        <Text style={styles.note} numberOfLines={2} ellipsizeMode="tail">
+          {trimmedNote}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -41,5 +49,13 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 12,
     fontWeight: '700',
+  },
+  note: {
+    color: 'rgba(255,255,255,0.88)',
+    fontSize: 11,
+    lineHeight: 14,
+    textAlign: 'center',
+    paddingHorizontal: 4,
+    paddingBottom: 2,
   },
 });

@@ -1,13 +1,27 @@
 import { Ionicons } from '@expo/vector-icons';
+import { Directory, File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
+import * as MediaLibrary from 'expo-media-library';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import * as Sharing from 'expo-sharing';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, ToastAndroid, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  ToastAndroid,
+  View,
+} from 'react-native';
 
 import { AppBar } from '@/components/app-bar';
 import { ListItem } from '@/components/list-item';
 import { MomentNoteSheet } from '@/components/player/moment-note-sheet';
+import { PressableScale } from '@/components/pressable-scale';
 import { Screen } from '@/components/screen';
 import { SettingsGroup } from '@/components/settings-group';
 import {
@@ -17,14 +31,18 @@ import {
   updateMomentVideoLink,
 } from '@/db/moments-repo';
 import { useLibraryData } from '@/library/library-provider';
+import { CLIP_LENGTH_OPTIONS, computeClipRange, type ClipLengthSec } from '@/moments/clip-range';
 import { syncManifest } from '@/moments/moments-store';
 import { resolveMomentTarget } from '@/moments/resolve-moment-video';
 import { saveFrameToGallery } from '@/moments/save-to-gallery';
 import { shareFiles } from '@/moments/share-moments';
 import { deleteFrame } from '@/moments/storage';
 import type { Moment } from '@/moments/types';
+import { ClipExporter } from '@/native/clip-exporter';
 import { formatTime } from '@/player/format-time';
 import { useTheme } from '@/theme/theme-provider';
+
+const CLIP_ALBUM = '53XY';
 
 export default function MomentScreen() {
   const { momentId } = useLocalSearchParams<{ momentId: string }>();
@@ -36,6 +54,12 @@ export default function MomentScreen() {
   const [moment, setMoment] = useState<Moment | null>(null);
   const [loading, setLoading] = useState(true);
   const [noteOpen, setNoteOpen] = useState(false);
+  const [clipPickerOpen, setClipPickerOpen] = useState(false);
+  const [exportingClip, setExportingClip] = useState(false);
+  const [exportedClip, setExportedClip] = useState<{ uri: string; lengthSec: ClipLengthSec } | null>(
+    null,
+  );
+  const [savingClip, setSavingClip] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -120,6 +144,87 @@ export default function MomentScreen() {
       Alert.alert('Could not save', 'Something went wrong saving the frame.');
     }
   }, [moment]);
+
+  const onExportClipLength = useCallback(
+    async (lengthSec: ClipLengthSec) => {
+      if (!moment || exportingClip) return;
+      const resolved = resolveMomentTarget(moment, videos);
+      if (resolved.kind === 'missing') {
+        setClipPickerOpen(false);
+        return;
+      }
+
+      setClipPickerOpen(false);
+      setExportingClip(true);
+      try {
+        const durationMs = resolved.video.durationMs ?? moment.durationMs;
+        const { startMs, endMs } = computeClipRange(moment.positionMs, durationMs, lengthSec);
+        const clipsDir = new Directory(Paths.cache, 'clips');
+        if (!clipsDir.exists) clipsDir.create({ intermediates: true });
+        const outFile = new File(clipsDir, `${moment.id}-${lengthSec}s.mp4`);
+        const result = await ClipExporter.exportClip(
+          resolved.video.uri,
+          startMs,
+          endMs,
+          outFile.uri,
+        );
+        setExportedClip({ uri: result.uri, lengthSec });
+      } catch (e) {
+        console.warn('[moments] failed to export clip:', e);
+        Alert.alert(
+          'Export failed',
+          'Could not export a clip from this video. Some codecs or containers cannot be remuxed directly.',
+        );
+      } finally {
+        setExportingClip(false);
+      }
+    },
+    [exportingClip, moment, videos],
+  );
+
+  const onShareClip = useCallback(async () => {
+    if (!exportedClip) return;
+    const uri = exportedClip.uri;
+    setExportedClip(null);
+    try {
+      if (!(await Sharing.isAvailableAsync())) {
+        Alert.alert('Sharing unavailable', 'Sharing is not available on this device.');
+        return;
+      }
+      await Sharing.shareAsync(uri, { mimeType: 'video/mp4' });
+    } catch (e) {
+      console.warn('[moments] failed to share clip:', e);
+      Alert.alert('Share failed', 'Something went wrong sharing this clip.');
+    }
+  }, [exportedClip]);
+
+  const onSaveClipToGallery = useCallback(async () => {
+    if (!exportedClip || savingClip) return;
+    const uri = exportedClip.uri;
+    setSavingClip(true);
+    try {
+      const { granted } = await MediaLibrary.requestPermissionsAsync(true);
+      if (!granted) {
+        Alert.alert('Permission needed', 'Allow media access to save this clip to your gallery.');
+        return;
+      }
+      const asset = await MediaLibrary.Asset.create(uri);
+      try {
+        const album = await MediaLibrary.Album.get(CLIP_ALBUM);
+        if (album) await album.add([asset]);
+        else await MediaLibrary.Album.create(CLIP_ALBUM, [asset], true);
+      } catch (e) {
+        console.warn('[moments] saved clip but could not file it under album:', e);
+      }
+      setExportedClip(null);
+      ToastAndroid.show('Saved clip to gallery', ToastAndroid.SHORT);
+    } catch (e) {
+      console.warn('[moments] failed to save clip to gallery:', e);
+      Alert.alert('Could not save', 'Something went wrong saving the clip to your gallery.');
+    } finally {
+      setSavingClip(false);
+    }
+  }, [exportedClip, savingClip]);
 
   const onDelete = useCallback(() => {
     if (!moment) return;
@@ -241,6 +346,18 @@ export default function MomentScreen() {
               onPress={() => setNoteOpen(true)}
             />
             <ListItem
+              title={exportingClip ? 'Exporting clip…' : 'Export clip'}
+              subtitle={
+                missing
+                  ? 'File no longer on this device'
+                  : exportingClip
+                    ? 'Remuxing lossless MP4 clip'
+                    : 'Save or share a 5s, 10s, or 15s clip'
+              }
+              trailing={exportingClip ? <ActivityIndicator size="small" color={colors.primary} /> : undefined}
+              onPress={missing || exportingClip ? undefined : () => setClipPickerOpen(true)}
+            />
+            <ListItem
               title="Share frame"
               subtitle={moment.frameUri ? undefined : 'This moment has no saved frame'}
               onPress={moment.frameUri ? () => void shareFiles([moment.frameUri!]) : undefined}
@@ -261,6 +378,122 @@ export default function MomentScreen() {
           onSave={onSaveNote}
           onClose={() => setNoteOpen(false)}
         />
+      )}
+
+      {clipPickerOpen && (
+        <Modal transparent animationType="slide" onRequestClose={() => setClipPickerOpen(false)}>
+          <Pressable style={styles.sheetBackdrop} onPress={() => setClipPickerOpen(false)}>
+            <Pressable
+              style={[
+                styles.sheet,
+                {
+                  backgroundColor: colors.surface ?? '#1e1e1e',
+                  borderRadius: radius.xl,
+                  paddingTop: spacing.lg,
+                  paddingBottom: spacing.xl,
+                  paddingHorizontal: spacing.lg,
+                  marginHorizontal: spacing.md,
+                },
+              ]}>
+              <View style={[styles.sheetHandle, { backgroundColor: colors.outline ?? '#555' }]} />
+              <Text style={[styles.sheetHeader, { color: colors.onSurface }]}>Export clip</Text>
+              <Text
+                style={[
+                  styles.sheetSubtitle,
+                  { color: colors.onSurfaceVariant ?? '#999', marginTop: spacing.xs },
+                ]}>
+                Choose clip length centered on this moment
+              </Text>
+              <View style={[styles.lengthRow, { gap: spacing.sm, marginTop: spacing.lg }]}>
+                {CLIP_LENGTH_OPTIONS.map((len) => (
+                  <PressableScale
+                    key={len}
+                    onPress={() => void onExportClipLength(len)}
+                    style={[
+                      styles.lengthChip,
+                      {
+                        backgroundColor: colors.surfaceVariant ?? 'rgba(255,255,255,0.08)',
+                        borderRadius: radius.md,
+                        paddingVertical: spacing.md,
+                      },
+                    ]}>
+                    <Text style={[styles.lengthChipText, { color: colors.onSurface }]}>{len}s</Text>
+                  </PressableScale>
+                ))}
+              </View>
+              <View style={[styles.sheetActions, { marginTop: spacing.lg }]}>
+                <PressableScale onPress={() => setClipPickerOpen(false)}>
+                  <Text style={[styles.sheetActionText, { color: colors.onSurfaceVariant ?? '#999' }]}>
+                    Cancel
+                  </Text>
+                </PressableScale>
+              </View>
+            </Pressable>
+          </Pressable>
+        </Modal>
+      )}
+
+      {exportedClip && (
+        <Modal
+          transparent
+          animationType="slide"
+          onRequestClose={() => {
+            if (!savingClip) setExportedClip(null);
+          }}>
+          <Pressable
+            style={styles.sheetBackdrop}
+            onPress={() => {
+              if (!savingClip) setExportedClip(null);
+            }}>
+            <Pressable
+              style={[
+                styles.sheet,
+                {
+                  backgroundColor: colors.surface ?? '#1e1e1e',
+                  borderRadius: radius.xl,
+                  paddingTop: spacing.lg,
+                  paddingBottom: spacing.xl,
+                  paddingHorizontal: spacing.lg,
+                  marginHorizontal: spacing.md,
+                },
+              ]}>
+              <View style={[styles.sheetHandle, { backgroundColor: colors.outline ?? '#555' }]} />
+              <Text style={[styles.sheetHeader, { color: colors.onSurface }]}>Clip ready</Text>
+              <Text
+                style={[
+                  styles.sheetSubtitle,
+                  { color: colors.onSurfaceVariant ?? '#999', marginTop: spacing.xs },
+                ]}>
+                {`${exportedClip.lengthSec}s MP4 clip exported`}
+              </Text>
+              <View style={{ marginTop: spacing.md }}>
+                <SettingsGroup insetDividers={false}>
+                  <ListItem
+                    title="Share clip"
+                    onPress={savingClip ? undefined : () => void onShareClip()}
+                  />
+                  <ListItem
+                    title={savingClip ? 'Saving to gallery…' : 'Save to gallery'}
+                    trailing={
+                      savingClip ? <ActivityIndicator size="small" color={colors.primary} /> : undefined
+                    }
+                    onPress={savingClip ? undefined : () => void onSaveClipToGallery()}
+                  />
+                </SettingsGroup>
+              </View>
+              <View style={[styles.sheetActions, { marginTop: spacing.md }]}>
+                <PressableScale
+                  onPress={() => {
+                    if (!savingClip) setExportedClip(null);
+                  }}>
+                  <Text style={[styles.sheetActionText, { color: colors.onSurfaceVariant ?? '#999' }]}>
+                    Close
+                  </Text>
+                </PressableScale>
+              </View>
+            </Pressable>
+          </Pressable>
+        </Modal>
       )}
     </Screen>
   );
@@ -286,5 +519,48 @@ const styles = StyleSheet.create({
   missing: {
     fontSize: 13,
     fontWeight: '600',
+  },
+  sheetBackdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0,0,0,0.5)',
+  },
+  sheet: {
+    marginBottom: 24,
+  },
+  sheetHandle: {
+    alignSelf: 'center',
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    marginBottom: 12,
+  },
+  sheetHeader: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  sheetSubtitle: {
+    fontSize: 13,
+  },
+  lengthRow: {
+    flexDirection: 'row',
+  },
+  lengthChip: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lengthChipText: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  sheetActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+  },
+  sheetActionText: {
+    fontSize: 15,
+    fontWeight: '700',
   },
 });

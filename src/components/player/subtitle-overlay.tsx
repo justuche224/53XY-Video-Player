@@ -1,13 +1,15 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-export type SubtitleSize = 's' | 'm' | 'l' | 'xl';
+import {
+  DEFAULT_SUBTITLE_STYLE,
+  SUBTITLE_FONT_SIZES,
+  resolveSubtitleBottomOffset,
+  type SubtitleSize,
+  type SubtitleStyle,
+} from '@/subtitles/subtitle-style';
 
-const FONT_SIZES: Record<SubtitleSize, number> = { s: 14, m: 17, l: 20, xl: 24 };
-
-/** Clearance for the bottom bar when the chrome is showing. */
-const LIFTED_OFFSET = 96;
-const RESTING_OFFSET = 24;
+export type { SubtitleSize };
 
 /**
  * External-subtitle text, drawn over the video.
@@ -21,29 +23,67 @@ const RESTING_OFFSET = 24;
  */
 export function SubtitleOverlay({
   text,
+  secondaryText,
   sizeKey,
+  styleConfig,
   lifted,
 }: {
   text: string;
-  sizeKey: SubtitleSize;
+  secondaryText?: string;
+  sizeKey?: SubtitleSize;
+  styleConfig?: SubtitleStyle;
   /** True when the controls chrome is visible, so the text clears the bottom bar. */
   lifted: boolean;
 }) {
   const insets = useSafeAreaInsets();
-  if (!text) return null;
+  const hasPrimary = Boolean(text);
+  const hasSecondary = Boolean(secondaryText);
+  if (!hasPrimary && !hasSecondary) return null;
+
+  const resolved: SubtitleStyle = styleConfig ?? {
+    ...DEFAULT_SUBTITLE_STYLE,
+    size: sizeKey ?? DEFAULT_SUBTITLE_STYLE.size,
+  };
+
+  const primaryFontSize = SUBTITLE_FONT_SIZES[resolved.size];
+  const secondaryFontSize = Math.round(primaryFontSize * 0.85);
+  const fontWeight = resolved.bold ? '700' : '500';
+  const pillStyle = resolved.bgOpacity > 0
+    ? [styles.pill, { backgroundColor: `rgba(0,0,0,${resolved.bgOpacity})` }]
+    : undefined;
 
   return (
     <View
       pointerEvents="none"
       style={[
         styles.container,
-        { bottom: (lifted ? LIFTED_OFFSET : RESTING_OFFSET) + insets.bottom },
+        { bottom: resolveSubtitleBottomOffset(lifted, resolved.position, insets.bottom) },
       ]}>
-      <Text
-        allowFontScaling={false}
-        style={[styles.text, { fontSize: FONT_SIZES[sizeKey] }]}>
-        {text}
-      </Text>
+      {hasSecondary && (
+        <View pointerEvents="none" style={[styles.lineWrap, pillStyle]}>
+          <Text
+            allowFontScaling={false}
+            style={[
+              styles.text,
+              styles.secondaryText,
+              { fontSize: secondaryFontSize, fontWeight },
+            ]}>
+            {secondaryText}
+          </Text>
+        </View>
+      )}
+      {hasPrimary && (
+        <View pointerEvents="none" style={[styles.lineWrap, pillStyle]}>
+          <Text
+            allowFontScaling={false}
+            style={[
+              styles.text,
+              { fontSize: primaryFontSize, fontWeight },
+            ]}>
+            {text}
+          </Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -55,15 +95,26 @@ const styles = StyleSheet.create({
     right: 0,
     alignItems: 'center',
     paddingHorizontal: '5%',
+    gap: 6,
+  },
+  lineWrap: {
+    maxWidth: '100%',
+  },
+  pill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
   },
   text: {
     color: '#fff',
     textAlign: 'center',
-    fontWeight: '600',
     // A heavy shadow rather than a background box: readable over bright
     // frames without a slab of black sitting on the picture.
     textShadowColor: 'rgba(0,0,0,0.9)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 4,
+  },
+  secondaryText: {
+    color: 'rgba(255,255,255,0.88)',
   },
 });

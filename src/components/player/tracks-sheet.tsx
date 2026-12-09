@@ -5,6 +5,12 @@ import type { SubtitleTrack, AudioTrack } from 'expo-video';
 
 import { PressableScale } from '@/components/pressable-scale';
 import { useTheme } from '@/theme/theme-provider';
+import {
+  AUDIO_BOOST_LEVELS,
+  DEFAULT_AUDIO_BOOST_MB,
+  formatAudioBoost,
+  type AudioBoostGainMb,
+} from '@/player/audio-boost';
 import { disambiguateLabels } from '@/player/disambiguate-labels';
 import { formatDelay } from '@/subtitles/format-delay';
 import type { UseSubtitles } from '@/subtitles/use-subtitles';
@@ -17,6 +23,9 @@ interface TracksSheetProps {
   activeAudio: AudioTrack | null;
   subtitles: UseSubtitles;
   onAdjustDelay: () => void;
+  onSearchSubtitles?: () => void;
+  audioBoostMb?: AudioBoostGainMb;
+  onSelectAudioBoost?: (gainMb: AudioBoostGainMb) => void;
   onClose: () => void;
 }
 
@@ -28,6 +37,9 @@ export function TracksSheet({
   activeAudio,
   subtitles,
   onAdjustDelay,
+  onSearchSubtitles,
+  audioBoostMb,
+  onSelectAudioBoost,
   onClose,
 }: TracksSheetProps) {
   const { colors, spacing, radius } = useTheme();
@@ -44,7 +56,9 @@ export function TracksSheet({
   }
 
   const hasSubtitles = subtitleTracks.length > 0;
-  const hasAudio = audioTracks.length > 1; // Only show if multiple audio tracks
+  const hasAudioTracks = audioTracks.length > 1; // Only show track list if multiple audio tracks
+  const showAudioSection = hasAudioTracks || Boolean(onSelectAudioBoost);
+  const currentBoostMb = audioBoostMb ?? DEFAULT_AUDIO_BOOST_MB;
 
   // Containers routinely ship two streams both labelled "English" (full and
   // forced, or SDH). Numbering them is the difference between a choice and a
@@ -58,6 +72,17 @@ export function TracksSheet({
     subtitles.active !== null && subtitles.active.relativePath === null
       ? subtitles.active.name
       : null;
+
+  const pickedSecondaryFileLabel =
+    subtitles.secondaryActive !== null && subtitles.secondaryActive.relativePath === null
+      ? subtitles.secondaryActive.name
+      : null;
+
+  const secondaryCandidates = subtitles.candidates.filter(
+    (c) =>
+      subtitles.active?.relativePath == null ||
+      c.relativePath !== subtitles.active.relativePath,
+  );
 
   return (
     <Modal transparent animationType="slide" onRequestClose={onClose}>
@@ -169,6 +194,83 @@ export function TracksSheet({
               />
             )}
 
+            {subtitles.cues.length > 0 && onSearchSubtitles && (
+              <TrackRow
+                label="Search dialogue…"
+                isActive={false}
+                onPress={() => {
+                  onSearchSubtitles();
+                  onClose();
+                }}
+                colors={colors}
+                spacing={spacing}
+              />
+            )}
+
+            {subtitles.active !== null && (
+              <>
+                <Text
+                  style={[
+                    styles.sectionTitle,
+                    {
+                      color: colors.onSurfaceVariant ?? '#aaa',
+                      marginHorizontal: spacing.lg,
+                      marginTop: spacing.md,
+                    },
+                  ]}>
+                  Secondary subtitle (Dual)
+                </Text>
+
+                <TrackRow
+                  label="Off"
+                  isActive={subtitles.secondaryActive === null}
+                  onPress={() => {
+                    subtitles.clearSecondarySubtitle();
+                    onClose();
+                  }}
+                  colors={colors}
+                  spacing={spacing}
+                />
+
+                {pickedSecondaryFileLabel !== null && (
+                  <TrackRow
+                    label={pickedSecondaryFileLabel}
+                    isActive
+                    colors={colors}
+                    spacing={spacing}
+                  />
+                )}
+
+                {secondaryCandidates.map((candidate) => (
+                  <TrackRow
+                    key={`secondary-${candidate.relativePath}`}
+                    label={candidate.relativePath}
+                    isActive={
+                      subtitles.secondaryActive?.relativePath != null &&
+                      subtitles.secondaryActive.relativePath === candidate.relativePath
+                    }
+                    onPress={() => {
+                      void subtitles.selectSecondaryCandidate(candidate);
+                      onClose();
+                    }}
+                    colors={colors}
+                    spacing={spacing}
+                  />
+                ))}
+
+                <TrackRow
+                  label="Load secondary from file…"
+                  isActive={false}
+                  onPress={() => {
+                    void subtitles.pickSecondaryFromFile();
+                    onClose();
+                  }}
+                  colors={colors}
+                  spacing={spacing}
+                />
+              </>
+            )}
+
             {hasSubtitles && (
               <>
                 {/* "Subtitles" alone read as the master switch, so its Off row
@@ -205,7 +307,7 @@ export function TracksSheet({
               </>
             )}
 
-            {hasAudio && (
+            {showAudioSection && (
               <>
                 <Text
                   style={[
@@ -213,27 +315,73 @@ export function TracksSheet({
                     {
                       color: colors.onSurfaceVariant ?? '#aaa',
                       marginHorizontal: spacing.lg,
-                      marginTop: hasSubtitles ? spacing.md : 0,
+                      marginTop: spacing.md,
                     },
                   ]}>
                   Audio
                 </Text>
 
-                {audioTracks.map((track, i) => (
-                  <TrackRow
-                    key={track.id ?? `audio-${i}`}
-                    label={audioLabels[i]}
-                    isActive={
-                      activeAudio !== null &&
-                      (track.id !== undefined
-                        ? track.id === activeAudio.id
-                        : track.language === activeAudio.language)
-                    }
-                    onPress={() => handleSelectAudio(track)}
-                    colors={colors}
-                    spacing={spacing}
-                  />
-                ))}
+                {hasAudioTracks &&
+                  audioTracks.map((track, i) => (
+                    <TrackRow
+                      key={track.id ?? `audio-${i}`}
+                      label={audioLabels[i]}
+                      isActive={
+                        activeAudio !== null &&
+                        (track.id !== undefined
+                          ? track.id === activeAudio.id
+                          : track.language === activeAudio.language)
+                      }
+                      onPress={() => handleSelectAudio(track)}
+                      colors={colors}
+                      spacing={spacing}
+                    />
+                  ))}
+
+                {onSelectAudioBoost && (
+                  <View
+                    style={[
+                      styles.boostSection,
+                      { paddingHorizontal: spacing.lg, paddingTop: spacing.xs },
+                    ]}>
+                    <Text style={[styles.boostLabel, { color: colors.onSurface ?? '#fff' }]}>
+                      Audio Boost
+                    </Text>
+                    <View style={styles.boostChips}>
+                      {AUDIO_BOOST_LEVELS.map((level) => {
+                        const isSelected = currentBoostMb === level;
+                        return (
+                          <PressableScale
+                            key={level}
+                            onPress={() => onSelectAudioBoost(level)}
+                            style={[
+                              styles.boostChip,
+                              {
+                                backgroundColor: isSelected
+                                  ? (colors.primary ?? '#90caf9')
+                                  : (colors.surfaceContainerHigh ??
+                                    colors.surfaceVariant ??
+                                    'rgba(255,255,255,0.1)'),
+                                borderRadius: radius.pill,
+                              },
+                            ]}>
+                            <Text
+                              style={[
+                                styles.boostChipText,
+                                {
+                                  color: isSelected
+                                    ? (colors.onPrimary ?? '#000')
+                                    : (colors.onSurface ?? '#fff'),
+                                },
+                              ]}>
+                              {formatAudioBoost(level)}
+                            </Text>
+                          </PressableScale>
+                        );
+                      })}
+                    </View>
+                  </View>
+                )}
               </>
             )}
           </ScrollView>
@@ -323,5 +471,28 @@ const styles = StyleSheet.create({
   },
   checkmark: {
     fontSize: 16,
+  },
+  boostSection: {
+    gap: 8,
+    paddingBottom: 4,
+  },
+  boostLabel: {
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  boostChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  boostChip: {
+    minHeight: 34,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  boostChipText: {
+    fontSize: 13,
+    fontWeight: '600',
   },
 });

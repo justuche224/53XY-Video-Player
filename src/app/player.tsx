@@ -27,7 +27,10 @@ import {
 import { getMomentsForVideo } from '@/db/moments-repo';
 import { buildProgress, shouldWrite } from '@/player/progress-writer';
 import { abLoopFractions, advanceAbLoop, loopBackTarget, type AbLoopState } from '@/player/ab-loop';
+import { formatTime } from '@/player/format-time';
 import { markerFractions } from '@/player/moment-markers';
+import { adjacentMoment, nearestMomentForScrub } from '@/player/moment-nav';
+import { useAudioBoost } from '@/player/use-audio-boost';
 import {
   cycleMode, isDisplayMode, maxPinchScale, modeLabel, restingScale, snapZoom,
   type DisplayMode, type ZoomState,
@@ -42,7 +45,6 @@ import { usePictureInPicture } from '@/player/use-pip';
 import { useAutoplayNext } from '@/player/use-autoplay-next';
 import { shouldShowSkipIntro } from '@/player/player-prefs';
 import { usePlayerPrefs } from '@/player/use-player-prefs';
-import { useSubtitleSize } from '@/player/use-subtitle-size';
 import { usePreviewStrip } from '@/player/use-preview-strip';
 import { shouldAutoplayNext, AUTOPLAY_COUNTDOWN_SEC } from '@/player/autoplay-next';
 import { badgeMinutes, fadeVolume, remainingSec, type SleepTimer } from '@/player/sleep-timer';
@@ -72,8 +74,10 @@ import { PlayerPressableScale } from '@/components/player/player-pressable-scale
 import { ChromeButton } from '@/components/player/chrome-button';
 import { SystemVolume } from '@/native/system-volume';
 import { useSubtitles } from '@/subtitles/use-subtitles';
+import { useSubtitleStyle } from '@/subtitles/use-subtitle-style';
 import { SubtitleOverlay } from '@/components/player/subtitle-overlay';
 import { SubtitleDelayBar } from '@/components/player/subtitle-delay-bar';
+import { SubtitleSearchSheet } from '@/components/player/subtitle-search-sheet';
 import { MomentNoteSheet } from '@/components/player/moment-note-sheet';
 import { MomentSnackbar } from '@/components/player/moment-snackbar';
 import { MomentsStorageSheet } from '@/components/moments-storage-sheet';
@@ -217,6 +221,7 @@ export default function PlayerScreen() {
 
   // Embedded subtitle cues, kept in a ref rather than state — see the hook.
   const embeddedCueRef = useEmbeddedCue(player);
+  const audioBoost = useAudioBoost(player);
 
   const { backgroundPlay } = useBackgroundPlay();
   const { pictureInPicture } = usePictureInPicture();
@@ -261,7 +266,10 @@ export default function PlayerScreen() {
     embeddedActive: activeSubtitle !== null,
   });
   const [delayBarVisible, setDelayBarVisible] = useState(false);
-  const { subtitleSize } = useSubtitleSize();
+  const [subtitleSearchVisible, setSubtitleSearchVisible] = useState(false);
+  const openSubtitleSearch = useCallback(() => setSubtitleSearchVisible(true), []);
+  const closeSubtitleSearch = useCallback(() => setSubtitleSearchVisible(false), []);
+  const subtitleStyle = useSubtitleStyle();
 
   // ── Controls visibility (lifted from ControlsOverlay) ───────────────────
   const [controlsVisible, setControlsVisible] = useState(true);
@@ -491,16 +499,19 @@ export default function PlayerScreen() {
     };
   }, [db, videoId]);
 
-  // Saved moments for this video, drawn as ticks on the seekbar. Deliberately
-  // does not refresh when a moment is captured mid-playback — the marks are
-  // correct on the next open.
-  const [momentPositionsMs, setMomentPositionsMs] = useState<number[]>([]);
+  // Saved moments for this video: drawn as ticks on the seekbar, surfaced in
+  // the scrub preview bubble, and navigable via prev/next moment pills.
+  const [videoMoments, setVideoMoments] = useState<Moment[]>([]);
   useEffect(() => {
-    if (!canPersistRef.current) return;
+    if (!canPersistRef.current) {
+      setVideoMoments([]);
+      return;
+    }
     let cancelled = false;
+    setVideoMoments([]);
     getMomentsForVideo(db, videoId)
       .then((rows) => {
-        if (!cancelled) setMomentPositionsMs(rows.map((m) => m.positionMs));
+        if (!cancelled) setVideoMoments(rows);
       })
       .catch((e) => console.warn('[moments] failed to load seekbar markers:', e));
     return () => {
@@ -509,8 +520,17 @@ export default function PlayerScreen() {
   }, [db, videoId]);
 
   const seekbarMarkers = useMemo(
-    () => markerFractions(momentPositionsMs, durationSec * 1000),
-    [momentPositionsMs, durationSec],
+    () => markerFractions(videoMoments.map((m) => m.positionMs), durationSec * 1000),
+    [videoMoments, durationSec],
+  );
+
+  const momentNoteFor = useCallback(
+    (sec: number): string | null => {
+      const m = nearestMomentForScrub(videoMoments, sec, lastDurationSecRef.current);
+      if (!m) return null;
+      return m.note?.trim() ? m.note : m.title;
+    },
+    [videoMoments],
   );
 
   // Drive the resting scale. Re-runs on rotation and when naturalSize arrives
@@ -656,6 +676,7 @@ export default function PlayerScreen() {
         note: subtitles.activeText || embeddedCueRef.current,
       });
       if (currentVideoIdRef.current !== video.id) return;
+      setVideoMoments((prev) => [...prev, moment]);
       setSavedMoment(moment);
 
       // Nag at most once, and only when the capture actually landed in the
@@ -685,6 +706,10 @@ export default function PlayerScreen() {
     (note: string) => {
       if (!noteSheetFor) return;
       const { id } = noteSheetFor;
+      const trimmed = note.trim();
+      setVideoMoments((prev) =>
+        prev.map((m) => (m.id === id ? { ...m, note: trimmed || null } : m)),
+      );
       void updateMomentNote(id, note).catch(() => showToast('Could not save note'));
     },
     [noteSheetFor, updateMomentNote, showToast],
@@ -717,6 +742,18 @@ export default function PlayerScreen() {
       }
     };
   }, [noteSheetFor, player]);
+
+  const resumeAfterSearchRef = useRef(false);
+  useEffect(() => {
+    if (!subtitleSearchVisible) return;
+    resumeAfterSearchRef.current = playingRef.current;
+    ignoreIfReleased(() => player.pause(), 'pauseForSubtitleSearch');
+    return () => {
+      if (resumeAfterSearchRef.current) {
+        ignoreIfReleased(() => player.play(), 'resumeAfterSubtitleSearch');
+      }
+    };
+  }, [subtitleSearchVisible, player]);
 
   // ── End of video: sleep timer, then A–B loop, then autoplay ───────────────
   useEffect(() => {
@@ -987,13 +1024,33 @@ export default function PlayerScreen() {
     }, 'handleTogglePlay');
   }
 
-  function handleSeek(sec: number) {
-    ignoreIfReleased(() => {
-      player.currentTime = sec;
-      setPositionSec(sec);
-      lastPositionSecRef.current = sec;
-    }, 'handleSeek');
-  }
+  const handleSeek = useCallback(
+    (sec: number) => {
+      ignoreIfReleased(() => {
+        player.currentTime = sec;
+        setPositionSec(sec);
+        lastPositionSecRef.current = sec;
+      }, 'handleSeek');
+    },
+    [player],
+  );
+
+  const handleJumpMoment = useCallback(
+    (dir: 'prev' | 'next') => {
+      const target = adjacentMoment(videoMoments, lastPositionSecRef.current, dir);
+      if (target) {
+        const sec = target.positionMs / 1000;
+        handleSeek(sec);
+        showToast(target.note ? target.note : `Moment · ${formatTime(sec)}`);
+      } else {
+        showToast(dir === 'next' ? 'No next moment' : 'No previous moment');
+      }
+    },
+    [videoMoments, handleSeek, showToast],
+  );
+
+  const handlePrevMoment = useCallback(() => handleJumpMoment('prev'), [handleJumpMoment]);
+  const handleNextMoment = useCallback(() => handleJumpMoment('next'), [handleJumpMoment]);
 
   function handleToggleAbLoop() {
     const next = advanceAbLoop(abLoopRef.current, lastPositionSecRef.current);
@@ -1396,7 +1453,8 @@ export default function PlayerScreen() {
           visible while the screen is locked. */}
       <SubtitleOverlay
         text={subtitles.activeText}
-        sizeKey={subtitleSize}
+        secondaryText={subtitles.secondaryText}
+        styleConfig={subtitleStyle.style}
         lifted={controlsVisible && !locked}
       />
 
@@ -1476,9 +1534,13 @@ export default function PlayerScreen() {
                   onSeek={handleSeek}
                   onCycleRate={handleCycleRate}
                   previewFor={previewFor}
+                  momentNoteFor={!isExternal && videoMoments.length > 0 ? momentNoteFor : undefined}
                   displayMode={displayMode}
                   onCycleDisplayMode={handleCycleDisplayMode}
                   markers={seekbarMarkers}
+                  hasMoments={!isExternal && videoMoments.length > 0}
+                  onPrevMoment={handlePrevMoment}
+                  onNextMoment={handleNextMoment}
                   loopRange={abLoopFractions(abLoop, durationSec)}
                   abLoopLabel={abLoop.kind === 'active' ? 'A⇄B' : abLoop.kind === 'a-set' ? 'A…' : 'A-B'}
                   abLoopActive={abLoop.kind === 'active'}
@@ -1591,9 +1653,21 @@ export default function PlayerScreen() {
               activeAudio={activeAudio}
               subtitles={subtitles}
               onAdjustDelay={() => setDelayBarVisible(true)}
+              onSearchSubtitles={openSubtitleSearch}
+              audioBoostMb={audioBoost.gainMb}
+              onSelectAudioBoost={(mb) => void audioBoost.setGainMb(mb)}
               onClose={() => setTracksSheetVisible(false)}
             />
           )}
+
+          <SubtitleSearchSheet
+            visible={subtitleSearchVisible}
+            cues={subtitles.cues}
+            delayMs={subtitles.delayMs}
+            positionSec={positionSec}
+            onSeek={handleSeek}
+            onClose={closeSubtitleSearch}
+          />
         </>
       )}
 

@@ -23,14 +23,28 @@ const TICK_MS = 150;
  *  times a second; only the settled value is worth a write. */
 const DELAY_PERSIST_DEBOUNCE_MS = 400;
 
+const EMPTY_CUES: readonly Cue[] = [];
+
+export interface ActiveSubtitle {
+  uri: string;
+  name: string;
+  relativePath: string | null;
+}
+
 export interface UseSubtitles {
   /** Text to display right now; '' when nothing is active. */
   activeText: string;
+  /** Loaded primary subtitle cues (empty array when nothing is loaded). */
+  cues: readonly Cue[];
   candidates: SubtitleCandidate[];
   /** relativePath is null for a manually-picked file, which has no path
    *  relative to the video's folder — used to disambiguate two candidates
    *  that share a basename (e.g. `Movie.en.srt` and `Subs/Movie.en.srt`). */
-  active: { uri: string; name: string; relativePath: string | null } | null;
+  active: ActiveSubtitle | null;
+  /** Optional secondary external subtitle for dual-subtitle display. */
+  secondaryActive: ActiveSubtitle | null;
+  /** Secondary subtitle text to display right now; '' when nothing is active. */
+  secondaryText: string;
   delayMs: number;
   /** True when auto-detect could not read the folder. */
   needsPermission: boolean;
@@ -40,6 +54,9 @@ export interface UseSubtitles {
   selectCandidate: (candidate: SubtitleCandidate) => Promise<void>;
   clearSubtitle: () => void;
   pickFromFile: () => Promise<void>;
+  selectSecondaryCandidate: (candidate: SubtitleCandidate) => Promise<void>;
+  pickSecondaryFromFile: () => Promise<void>;
+  clearSecondarySubtitle: () => void;
   requestAccess: () => Promise<void>;
 }
 
@@ -86,16 +103,15 @@ export function useSubtitles({
   const db = useSQLiteContext();
 
   const [cues, setCues] = useState<Cue[] | null>(null);
-  const [active, setActive] = useState<{
-    uri: string;
-    name: string;
-    relativePath: string | null;
-  } | null>(null);
+  const [active, setActive] = useState<ActiveSubtitle | null>(null);
+  const [secondaryCues, setSecondaryCues] = useState<Cue[] | null>(null);
+  const [secondaryActive, setSecondaryActive] = useState<ActiveSubtitle | null>(null);
   const [candidates, setCandidates] = useState<SubtitleCandidate[]>([]);
   const [delayMs, setDelayMsState] = useState(0);
   const [needsPermission, setNeedsPermission] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeText, setActiveText] = useState('');
+  const [secondaryText, setSecondaryText] = useState('');
 
   // delayRef lets the ticker, and setDelayMs's immediate recompute, read the
   // live delay without a delay change recreating the interval below. Every
@@ -112,7 +128,12 @@ export function useSubtitles({
   useEffect(() => {
     cuesRef.current = cues;
   }, [cues]);
+  const secondaryCuesRef = useRef<Cue[] | null>(null);
+  useEffect(() => {
+    secondaryCuesRef.current = secondaryCues;
+  }, [secondaryCues]);
   const shownRef = useRef('');
+  const secondaryShownRef = useRef('');
 
   // embeddedActive read through a ref, kept fresh via effect (never written
   // during render — a render that is interrupted or thrown away before
@@ -138,6 +159,7 @@ export function useSubtitles({
   // first). A plain per-video `videoId` comparison only caught the first
   // case.
   const loadSeqRef = useRef(0);
+  const secondaryLoadSeqRef = useRef(0);
 
   const folderUri = useMemo(() => {
     if (!videoUri) return null;
@@ -248,6 +270,34 @@ export function useSubtitles({
     [db, player, videoId],
   );
 
+  const applySecondaryLoad = useCallback(
+    async (
+      uri: string,
+      name: string,
+      relativePath: string | null,
+      isCancelled: () => boolean,
+    ) => {
+      let loaded;
+      try {
+        loaded = await loadSubtitle(uri, name);
+      } catch (e) {
+        if (isCancelled()) return;
+        setError(
+          e instanceof SubtitleTooLargeError ? 'Subtitle file is too large' : `Could not read ${name}`,
+        );
+        return;
+      }
+      if (isCancelled()) return;
+      if (loaded.cues.length === 0) {
+        setError(`No subtitles found in ${name}`);
+        return;
+      }
+      setSecondaryCues(loaded.cues);
+      setSecondaryActive({ uri: loaded.uri, name: loaded.name, relativePath });
+    },
+    [],
+  );
+
   // ── On video change: reset, restore prefs, then auto-detect ───────────
   useEffect(() => {
     let cancelled = false;
@@ -265,10 +315,15 @@ export function useSubtitles({
     // pickFromFile (their own per-call bump is not enough on its own to
     // protect against this — only a bump on every video change is).
     loadSeqRef.current += 1;
+    secondaryLoadSeqRef.current += 1;
     setCues(null);
     setActive(null);
     setActiveText('');
     shownRef.current = '';
+    setSecondaryCues(null);
+    setSecondaryActive(null);
+    setSecondaryText('');
+    secondaryShownRef.current = '';
     setCandidates([]);
     setDelayMsState(0);
     delayRef.current = 0;
@@ -357,9 +412,17 @@ export function useSubtitles({
 
   // ── The cue clock ─────────────────────────────────────────────────────
   useEffect(() => {
-    if (!cues || cues.length === 0) {
+    const hasPrimary = Boolean(cues && cues.length > 0);
+    const hasSecondary = Boolean(secondaryCues && secondaryCues.length > 0);
+    if (!hasPrimary) {
       setActiveText('');
       shownRef.current = '';
+    }
+    if (!hasSecondary) {
+      setSecondaryText('');
+      secondaryShownRef.current = '';
+    }
+    if (!hasPrimary && !hasSecondary) {
       return;
     }
     const id = setInterval(() => {
@@ -370,17 +433,28 @@ export function useSubtitles({
       // stopped still updates the visible line.
       ignoreIfReleased(() => {
         const timeMs = player.currentTime * 1000;
-        const text = cueTextOf(activeCues(cuesRef.current ?? [], timeMs, delayRef.current));
-        // Only touch state when the visible text actually changes, so the
-        // steady-state cost of the ticker is a comparison.
-        if (text !== shownRef.current) {
-          shownRef.current = text;
-          setActiveText(text);
+        const primary = cuesRef.current;
+        if (primary && primary.length > 0) {
+          const text = cueTextOf(activeCues(primary, timeMs, delayRef.current));
+          // Only touch state when the visible text actually changes, so the
+          // steady-state cost of the ticker is a comparison.
+          if (text !== shownRef.current) {
+            shownRef.current = text;
+            setActiveText(text);
+          }
+        }
+        const secondary = secondaryCuesRef.current;
+        if (secondary && secondary.length > 0) {
+          const text = cueTextOf(activeCues(secondary, timeMs, delayRef.current));
+          if (text !== secondaryShownRef.current) {
+            secondaryShownRef.current = text;
+            setSecondaryText(text);
+          }
         }
       }, 'subtitleCueTick');
     }, TICK_MS);
     return () => clearInterval(id);
-  }, [cues, player]);
+  }, [cues, secondaryCues, player]);
 
   // ── Re-probe when returning from the system settings screen ───────────
   useEffect(() => {
@@ -428,10 +502,16 @@ export function useSubtitles({
       // Force an immediate re-evaluation so dragging feels live rather than
       // waiting up to a tick.
       ignoreIfReleased(() => {
-        const text = cueTextOf(activeCues(cuesRef.current ?? [], player.currentTime * 1000, ms));
+        const timeMs = player.currentTime * 1000;
+        const text = cueTextOf(activeCues(cuesRef.current ?? [], timeMs, ms));
         if (text !== shownRef.current) {
           shownRef.current = text;
           setActiveText(text);
+        }
+        const secText = cueTextOf(activeCues(secondaryCuesRef.current ?? [], timeMs, ms));
+        if (secText !== secondaryShownRef.current) {
+          secondaryShownRef.current = secText;
+          setSecondaryText(secText);
         }
       }, 'subtitleSetDelay');
       // The DB write is debounced (a slider drags dozens of times a
@@ -480,14 +560,53 @@ export function useSubtitles({
     [folderUri, applyLoad],
   );
 
+  const clearSecondarySubtitle = useCallback(() => {
+    secondaryLoadSeqRef.current += 1;
+    setSecondaryCues(null);
+    setSecondaryActive(null);
+    setSecondaryText('');
+    secondaryShownRef.current = '';
+  }, []);
+
   const clearSubtitle = useCallback(() => {
     loadSeqRef.current += 1;
     setCues(null);
     setActive(null);
     setActiveText('');
     shownRef.current = '';
+    clearSecondarySubtitle();
     if (videoId) void setSubtitlePrefs(db, videoId, null, delayRef.current, Date.now());
-  }, [db, videoId]);
+  }, [db, videoId, clearSecondarySubtitle]);
+
+  const selectSecondaryCandidate = useCallback(
+    async (candidate: SubtitleCandidate) => {
+      if (!folderUri) return;
+      const seq = ++secondaryLoadSeqRef.current;
+      await applySecondaryLoad(
+        joinUri(folderUri, candidate.relativePath),
+        candidate.name,
+        candidate.relativePath,
+        () => secondaryLoadSeqRef.current !== seq,
+      );
+    },
+    [folderUri, applySecondaryLoad],
+  );
+
+  const pickSecondaryFromFile = useCallback(async () => {
+    try {
+      const { result, canceled } = await File.pickFileAsync({ mimeTypes: ['*/*'] });
+      if (canceled || !result) return;
+      const seq = ++secondaryLoadSeqRef.current;
+      await applySecondaryLoad(
+        result.uri,
+        subtitleDisplayName(result.uri, result.name),
+        null,
+        () => secondaryLoadSeqRef.current !== seq,
+      );
+    } catch {
+      // File.pickFileAsync resolves with { canceled: true, result: null } on error.
+    }
+  }, [applySecondaryLoad]);
 
   const pickFromFile = useCallback(async () => {
     try {
@@ -542,8 +661,11 @@ export function useSubtitles({
 
   return {
     activeText,
+    cues: cues ?? EMPTY_CUES,
     candidates,
     active,
+    secondaryActive,
+    secondaryText,
     delayMs,
     needsPermission,
     error,
@@ -551,6 +673,9 @@ export function useSubtitles({
     selectCandidate,
     clearSubtitle,
     pickFromFile,
+    selectSecondaryCandidate,
+    pickSecondaryFromFile,
+    clearSecondarySubtitle,
     requestAccess,
   };
 }

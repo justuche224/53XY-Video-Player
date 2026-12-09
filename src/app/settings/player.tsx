@@ -1,7 +1,7 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
-import { Alert, Pressable, ScrollView, ToastAndroid, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, ToastAndroid, View } from 'react-native';
 
 import { AppBar } from '@/components/app-bar';
 import { AppText } from '@/components/app-text';
@@ -9,7 +9,6 @@ import { ListItem } from '@/components/list-item';
 import { Screen } from '@/components/screen';
 import { SettingsGroup } from '@/components/settings-group';
 import { SettingSwitch } from '@/components/setting-switch';
-import type { SubtitleSize } from '@/components/player/subtitle-overlay';
 import { getMoments } from '@/db/moments-repo';
 import { clearAllMoments, pendingRestoreCount, restoreMomentsFromManifest } from '@/moments/moments-store';
 import { frameBytes, invalidateMomentsDir, momentsDirIsShared } from '@/moments/storage';
@@ -19,11 +18,24 @@ import { usePictureInPicture } from '@/player/use-pip';
 import { useAutoplayNext } from '@/player/use-autoplay-next';
 import { BOOST_RATE_OPTIONS, DOUBLE_TAP_OPTIONS, SKIP_INTRO_OPTIONS } from '@/player/player-prefs';
 import { usePlayerPrefs } from '@/player/use-player-prefs';
-import { useSubtitleSize } from '@/player/use-subtitle-size';
 import { openAllFilesAccessSettings } from '@/subtitles/storage-access';
+import {
+  SUBTITLE_BG_OPTIONS,
+  SUBTITLE_FONT_SIZES,
+  SUBTITLE_POSITIONS,
+  SUBTITLE_SIZES,
+  type SubtitleBgOpacity,
+  type SubtitlePosition,
+  type SubtitleStyle,
+} from '@/subtitles/subtitle-style';
+import { useSubtitleStyle } from '@/subtitles/use-subtitle-style';
 import { useTheme } from '@/theme/theme-provider';
 
-const SIZES: SubtitleSize[] = ['s', 'm', 'l', 'xl'];
+const formatBgOption = (opacity: SubtitleBgOpacity) =>
+  opacity === 0 ? 'Off' : opacity === 0.45 ? 'Soft' : 'Dark';
+
+const formatPositionOption = (position: SubtitlePosition) =>
+  position === 'low' ? 'Low' : position === 'high' ? 'High' : 'Default';
 
 export default function PlayerSettingsScreen() {
   const router = useRouter();
@@ -32,7 +44,13 @@ export default function PlayerSettingsScreen() {
   const { backgroundPlay, setBackgroundPlay } = useBackgroundPlay();
   const { pictureInPicture, setPictureInPicture } = usePictureInPicture();
   const { autoplayNext, setAutoplayNext } = useAutoplayNext();
-  const { subtitleSize, setSubtitleSize } = useSubtitleSize();
+  const {
+    style: subtitleStyle,
+    setSize: setSubtitleSize,
+    setBgOpacity: setSubtitleBgOpacity,
+    setPosition: setSubtitlePosition,
+    setBold: setSubtitleBold,
+  } = useSubtitleStyle();
   const {
     doubleTapSec, setDoubleTapSec,
     boostRate, setBoostRate,
@@ -162,12 +180,33 @@ export default function PlayerSettingsScreen() {
         </SettingsGroup>
 
         <SettingsGroup insetDividers={false}>
+          <SubtitleAppearanceHeader />
+          <SubtitlePreviewBox styleConfig={subtitleStyle} />
           <PlayerSettingChips
-            label="Subtitle text size"
-            options={SIZES}
-            selected={subtitleSize}
+            label="Text size"
+            options={SUBTITLE_SIZES}
+            selected={subtitleStyle.size}
             formatOption={(size) => size.toUpperCase()}
             onSelect={setSubtitleSize}
+          />
+          <PlayerSettingChips
+            label="Background"
+            options={SUBTITLE_BG_OPTIONS}
+            selected={subtitleStyle.bgOpacity}
+            formatOption={formatBgOption}
+            onSelect={setSubtitleBgOpacity}
+          />
+          <PlayerSettingChips
+            label="Position"
+            options={SUBTITLE_POSITIONS}
+            selected={subtitleStyle.position}
+            formatOption={formatPositionOption}
+            onSelect={setSubtitlePosition}
+          />
+          <SettingSwitch
+            label="Bold subtitle text"
+            value={subtitleStyle.bold}
+            onValueChange={setSubtitleBold}
           />
         </SettingsGroup>
 
@@ -257,3 +296,99 @@ function PlayerSettingChips<T extends string | number>({
     </View>
   );
 }
+
+function SubtitleAppearanceHeader() {
+  const { colors, spacing } = useTheme();
+  return (
+    <View style={{ paddingHorizontal: spacing.md, paddingTop: spacing.md }}>
+      <AppText variant="label" style={{ color: colors.onSurfaceVariant }}>
+        Subtitle appearance
+      </AppText>
+    </View>
+  );
+}
+
+const PREVIEW_BOTTOM_PADDING: Record<SubtitlePosition, number> = {
+  low: 8,
+  default: 18,
+  high: 34,
+};
+
+function SubtitlePreviewBox({ styleConfig }: { styleConfig: SubtitleStyle }) {
+  const { spacing, radius } = useTheme();
+  const primarySize = SUBTITLE_FONT_SIZES[styleConfig.size];
+  const secondarySize = Math.round(primarySize * 0.85);
+  const fontWeight = styleConfig.bold ? '700' : '500';
+  const pillStyle = styleConfig.bgOpacity > 0
+    ? [previewStyles.pill, { backgroundColor: `rgba(0,0,0,${styleConfig.bgOpacity})` }]
+    : undefined;
+
+  return (
+    <View style={{ paddingHorizontal: spacing.md, paddingTop: spacing.sm }}>
+      <View
+        style={[
+          previewStyles.box,
+          {
+            borderRadius: radius.md,
+            paddingBottom: PREVIEW_BOTTOM_PADDING[styleConfig.position],
+          },
+        ]}>
+        <View style={[previewStyles.lineWrap, pillStyle]}>
+          <Text
+            allowFontScaling={false}
+            numberOfLines={1}
+            style={[
+              previewStyles.text,
+              previewStyles.secondaryText,
+              { fontSize: secondarySize, fontWeight },
+            ]}>
+            ¿Listos para la siguiente escena?
+          </Text>
+        </View>
+        <View style={[previewStyles.lineWrap, pillStyle]}>
+          <Text
+            allowFontScaling={false}
+            numberOfLines={1}
+            style={[
+              previewStyles.text,
+              { fontSize: primarySize, fontWeight },
+            ]}>
+            Ready for the next scene?
+          </Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const previewStyles = StyleSheet.create({
+  box: {
+    height: 124,
+    backgroundColor: '#12151c',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    gap: 5,
+    overflow: 'hidden',
+  },
+  lineWrap: {
+    maxWidth: '100%',
+  },
+  pill: {
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  text: {
+    color: '#fff',
+    textAlign: 'center',
+    textShadowColor: 'rgba(0,0,0,0.9)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
+  },
+  secondaryText: {
+    color: 'rgba(255,255,255,0.88)',
+  },
+});
