@@ -49,6 +49,10 @@ export default function LibraryFiltersScreen() {
     () => allVideos.length - applyFilters(allVideos, filter).length,
     [allVideos, filter],
   );
+  const rangeInverted =
+    filter.minDurationMs != null &&
+    filter.maxDurationMs != null &&
+    filter.minDurationMs > filter.maxDurationMs;
 
   return (
     <Screen style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.lg }}>
@@ -83,6 +87,11 @@ export default function LibraryFiltersScreen() {
         <FilterChips presets={MIN_PRESETS} value={filter.minDurationMs} onSelect={setMin} onCustom={() => setDialog('min')} />
         <LabelRow icon="hourglass-outline" text="Hide videos longer than" />
         <FilterChips presets={MAX_PRESETS} value={filter.maxDurationMs} onSelect={setMax} onCustom={() => setDialog('max')} />
+        {rangeInverted ? (
+          <AppText variant="meta" color={colors.error ?? '#f66'} accessibilityRole="alert">
+            The minimum length is longer than the maximum, so every video is hidden.
+          </AppText>
+        ) : null}
         <LabelRow icon="text-outline" text="Ignore videos named" />
         <NamePatternList patterns={filter.namePatterns} onAdd={addNamePattern} onRemove={removeNamePattern} />
         <AppText variant="meta" color={colors.onSurfaceVariant ?? colors.onSurface}>

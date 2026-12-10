@@ -1,7 +1,7 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, ToastAndroid, View } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, ToastAndroid, View } from 'react-native';
 
 import { AppBar } from '@/components/app-bar';
 import { AppText } from '@/components/app-text';
@@ -97,18 +97,27 @@ export default function PlayerSettingsScreen() {
     }, [loadStats]),
   );
 
+  // A double tap would otherwise run two restores against the same manifest.
+  const restoreInFlightRef = useRef(false);
   const onRestore = useCallback(() => {
+    if (restoreInFlightRef.current) return;
+    restoreInFlightRef.current = true;
     restoreMomentsFromManifest(db)
       .then((n) => {
-        ToastAndroid.show(
-          n === 1 ? 'Restored 1 moment' : `Restored ${n} moments`,
-          ToastAndroid.SHORT,
-        );
+        if (Platform.OS === 'android') {
+          ToastAndroid.show(
+            n === 1 ? 'Restored 1 moment' : `Restored ${n} moments`,
+            ToastAndroid.SHORT,
+          );
+        }
         void loadStats();
       })
       .catch((e) => {
         console.warn('[moments] restore failed:', e);
         Alert.alert('Restore failed', 'Could not read the moments backup folder.');
+      })
+      .finally(() => {
+        restoreInFlightRef.current = false;
       });
   }, [db, loadStats]);
 
@@ -282,6 +291,8 @@ function PlayerSettingChips<T extends string | number>({
               }}>
               <AppText
                 variant="label"
+                numberOfLines={1}
+                adjustsFontSizeToFit
                 style={{
                   color: active
                     ? (colors.onPrimary ?? '#000')
