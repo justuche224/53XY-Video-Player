@@ -232,6 +232,17 @@ export default function PlayerScreen() {
 
   // ── UI state reflected from player ──────────────────────────────────────
   const [playing, setPlaying] = useState(false);
+  const [screenFocused, setScreenFocused] = useState(true);
+  const [inPiP, setInPiP] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      setScreenFocused(true);
+      return () => {
+        setScreenFocused(false);
+      };
+    }, []),
+  );
 
   // Keep the screen awake only while actively playing — pausing or hitting the
   // sleep timer lets the device sleep normally.
@@ -1414,6 +1425,18 @@ export default function PlayerScreen() {
     transform: [{ scale: zoomScale.value }],
   }));
 
+  const anySheetOpen =
+    tracksSheetVisible ||
+    sleepSheetVisible ||
+    noteSheetFor !== null ||
+    subtitleSearchVisible ||
+    showStorageSheet;
+  // Only arm Android auto-enter PiP while this screen is focused, actively
+  // playing, and no modal sheet is up — pausing or navigating away immediately
+  // disarms auto-enter so swiping home never shrinks the rest of the app.
+  const canUsePiP = pictureInPicture && screenFocused;
+  const autoEnterPiP = canUsePiP && playing && !anySheetOpen;
+
   return (
     // Screen-level gesture root, FORCED ACTIVE. expo-video's native VideoView
     // (a SurfaceView) sits behind the gesture layer; on an orientation change —
@@ -1443,22 +1466,26 @@ export default function PlayerScreen() {
           player={player}
           nativeControls={false}
           contentFit={zoomState.kind === 'mode' && zoomState.mode === 'stretch' ? 'fill' : 'contain'}
-          allowsPictureInPicture={pictureInPicture}
-          startsPictureInPictureAutomatically={pictureInPicture}
+          allowsPictureInPicture={canUsePiP}
+          startsPictureInPictureAutomatically={autoEnterPiP}
+          onPictureInPictureStart={() => setInPiP(true)}
+          onPictureInPictureStop={() => setInPiP(false)}
         />
       </Animated.View>
 
       {/* Layer 1.5: External-subtitle text — above the video, below all chrome,
           and rendered outside the locked/unlocked split below so it stays
           visible while the screen is locked. */}
-      <SubtitleOverlay
-        text={subtitles.activeText}
-        secondaryText={subtitles.secondaryText}
-        styleConfig={subtitleStyle.style}
-        lifted={controlsVisible && !locked}
-      />
+      {!inPiP && (
+        <SubtitleOverlay
+          text={subtitles.activeText}
+          secondaryText={subtitles.secondaryText}
+          styleConfig={subtitleStyle.style}
+          lifted={controlsVisible && !locked}
+        />
+      )}
 
-      {locked ? (
+      {!inPiP && (locked ? (
         /* Locked: hide all chrome and gestures; only show the unlock overlay */
         <LockOverlay onUnlock={() => setLocked(false)} />
       ) : (
@@ -1669,17 +1696,17 @@ export default function PlayerScreen() {
             onClose={closeSubtitleSearch}
           />
         </>
-      )}
+      ))}
 
       {/* Toast renders above everything, locked or not (sleep expiry can fire
           while the lock overlay is up). */}
-      {toast && (
+      {!inPiP && toast && (
         <View style={styles.snackbarContainer} pointerEvents="none">
           <PlayerToast message={toast} />
         </View>
       )}
 
-      {showStorageSheet && (
+      {!inPiP && showStorageSheet && (
         <MomentsStorageSheet
           onOpenSettings={() => {
             setShowStorageSheet(false);
@@ -1694,7 +1721,7 @@ export default function PlayerScreen() {
           of everything and no sibling can steal its touches. See the
           gesture-arena warning in gesture-coach-card.tsx — this is a plain
           overlay, not wired into any gesture relation. */}
-      {showCoach ? <GestureCoachCard onDismiss={playerCoach.dismiss} /> : null}
+      {!inPiP && showCoach ? <GestureCoachCard onDismiss={playerCoach.dismiss} /> : null}
     </GestureHandlerRootView>
   );
 }
