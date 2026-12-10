@@ -90,7 +90,7 @@ diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/ut
 index 460fb7b..ac26191 100644
 --- a/node_modules/expo-video/android/src/main/java/expo/modules/video/utils/DataSourceUtils.kt
 +++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/utils/DataSourceUtils.kt
-@@ -2,10 +2,13 @@ package expo.modules.video
+@@ -2,10 +2,13 @@
  
  import android.content.Context
  import android.content.pm.ApplicationInfo
@@ -105,7 +105,7 @@ index 460fb7b..ac26191 100644
  import androidx.media3.datasource.DefaultDataSource
  import androidx.media3.datasource.cache.CacheDataSource
  import androidx.media3.datasource.okhttp.OkHttpDataSource
-@@ -15,6 +18,68 @@ import expo.modules.video.records.VideoSource
+@@ -15,7 +18,71 @@
  import expo.modules.video.managers.VideoManager
  import okhttp3.OkHttpClient
  
@@ -120,7 +120,7 @@ index 460fb7b..ac26191 100644
 +// was tried first and broke scrubbing by discarding the seek index entirely).
 +private const val IO_BUFFER_SIZE = 64 * 1024
 +
-+@OptIn(UnstableApi::class)
+ @OptIn(UnstableApi::class)
 +private class BufferedDataSource(private val delegate: DataSource) : DataSource {
 +  private val buffer = ByteArray(IO_BUFFER_SIZE)
 +  private var bufferPos = 0
@@ -159,6 +159,8 @@ index 460fb7b..ac26191 100644
 +
 +  override fun getUri(): Uri? = delegate.getUri()
 +
++  override fun getResponseHeaders(): Map<String, List<String>> = delegate.responseHeaders
++
 +  override fun close() {
 +    bufferPos = 0
 +    bufferLen = 0
@@ -171,10 +173,11 @@ index 460fb7b..ac26191 100644
 +  override fun createDataSource(): DataSource = BufferedDataSource(delegate.createDataSource())
 +}
 +
- @OptIn(UnstableApi::class)
++@OptIn(UnstableApi::class)
  fun buildBaseDataSourceFactory(context: Context, videoSource: VideoSource): DataSource.Factory {
    return if (videoSource.uri?.scheme?.startsWith("http") == true) {
-@@ -54,7 +119,7 @@ fun buildCacheDataSourceFactory(context: Context, videoSource: VideoSource): Dat
+     buildOkHttpDataSourceFactory(context, videoSource)
+@@ -54,7 +121,7 @@
  }
  
  fun buildMediaSourceFactory(context: Context, dataSourceFactory: DataSource.Factory): MediaSource.Factory {
@@ -222,7 +225,7 @@ diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/ma
 index 0000000..1111111 100644
 --- a/node_modules/expo-video/android/src/main/java/expo/modules/video/managers/PictureInPictureManager.kt
 +++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/managers/PictureInPictureManager.kt
-@@ -24,6 +24,7 @@ import expo.modules.video.utils.isVisibleOnScreen
+@@ -24,6 +24,7 @@
  import expo.modules.video.utils.visiblePercentage
  import kotlinx.coroutines.launch
  import java.lang.ref.WeakReference
@@ -230,7 +233,7 @@ index 0000000..1111111 100644
  
  @OptIn(UnstableApi::class)
  class PictureInPictureManager(appContext: AppContext) : PictureInPictureFragmentListener, VideoManagerListener, VideoViewListener {
-@@ -43,7 +44,7 @@ class PictureInPictureManager(appContext: AppContext) : PictureInPictureFragment
+@@ -43,7 +44,7 @@
    private val videoViews = mutableListOf<WeakReference<VideoView>>()
    private val strongVideoViews
      get() = videoViews.mapNotNull { it.get() }
@@ -239,7 +242,7 @@ index 0000000..1111111 100644
    private var isReleased = false
  
    init {
-@@ -75,8 +76,9 @@ class PictureInPictureManager(appContext: AppContext) : PictureInPictureFragment
+@@ -75,8 +76,9 @@
  
      if (!newAutoEnter) {
        mainActivity.get()?.let {
@@ -250,7 +253,7 @@ index 0000000..1111111 100644
      }
  
      newCandidate?.let {
-@@ -100,8 +102,12 @@ class PictureInPictureManager(appContext: AppContext) : PictureInPictureFragment
+@@ -100,8 +102,12 @@
  
    private fun applyPipParamsForView(view: VideoView) {
      mainActivity.get()?.let {
@@ -265,7 +268,18 @@ index 0000000..1111111 100644
      }
    }
  
-@@ -235,7 +241,7 @@ class PictureInPictureManager(appContext: AppContext) : PictureInPictureFragment
+@@ -138,9 +144,7 @@
+       return
+     }
+ 
+-    currentPiPViewCandidate.get()?.let {
+-      layoutForPiPExit(it)
+-    }
++    layoutForPiPExit(currentPiPViewCandidate.get())
+     strongVideoViews.forEach {
+       it.onStopPictureInPicture(currentPiPViewCandidate.get())
+     }
+@@ -235,7 +239,7 @@
    }
  
    private fun findAutoPiPViewCandidate(videoViews: List<VideoView>): VideoView? {
@@ -274,18 +288,18 @@ index 0000000..1111111 100644
      val visiblePiPView = pipViews.filter { it.isVisibleOnScreen() }.sortedBy { it.visiblePercentage() }.reversed()
      val playingPipViews = pipViews.filter { it.videoPlayer?.playing == true || it.wasAutoPaused }
      val visiblePlayingPipViews = visiblePiPView.filter { it.videoPlayer?.playing == true }
-@@ -272,8 +278,8 @@ class PictureInPictureManager(appContext: AppContext) : PictureInPictureFragment
+@@ -272,8 +276,8 @@
      for (i in 0 until rootView.childCount) {
        val child = rootView.getChildAt(i)
        if (child != playerView) {
 -        rootViewChildrenOriginalVisibility[child.id] = child.visibility
 -        rootView.getChildAt(i).visibility = View.GONE
-+        rootViewChildrenOriginalVisibility[child] = child.visibility
++        rootViewChildrenOriginalVisibility.putIfAbsent(child, child.visibility)
 +        child.visibility = View.GONE
        }
      }
      rootView.addView(playerView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-@@ -290,7 +296,7 @@ class PictureInPictureManager(appContext: AppContext) : PictureInPictureFragment
+@@ -290,7 +294,7 @@
  
      for (i in 0 until rootView.childCount) {
        val child = rootView.getChildAt(i)

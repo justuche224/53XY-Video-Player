@@ -1,4 +1,4 @@
-import { NativeModule, requireNativeModule } from 'expo';
+import { NativeModule, requireOptionalNativeModule } from 'expo';
 
 export interface ExportClipResult {
   /** file:// uri of the written MP4 clip. */
@@ -20,4 +20,4 @@ declare class ClipExporterModule extends NativeModule<{}> {
   ): Promise<ExportClipResult>;
 }
 
-export default requireNativeModule<ClipExporterModule>('ClipExporter');
+export default requireOptionalNativeModule<ClipExporterModule>('ClipExporter');

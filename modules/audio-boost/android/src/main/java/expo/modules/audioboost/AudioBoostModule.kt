@@ -24,36 +24,20 @@ class AudioBoostModule : Module() {
         }
 
         val existing = enhancers[sessionId]
-        val enhancer = try {
-          existing ?: LoudnessEnhancer(sessionId)
-        } catch (_: UnsupportedOperationException) {
-          return@Function false
-        } catch (_: RuntimeException) {
-          return@Function false
+        if (existing != null) {
+          try {
+            existing.setTargetGain(clampedGainMb)
+            existing.enabled = true
+            return@Function true
+          } catch (_: RuntimeException) {
+            // The cached enhancer may be stale (e.g. its audio session was torn
+            // down and recreated with the same id). Drop it and retry once below
+            // with a freshly created LoudnessEnhancer.
+            releaseSessionLocked(sessionId)
+          }
         }
 
-        try {
-          enhancer.setTargetGain(clampedGainMb)
-          enhancer.enabled = true
-          if (existing == null) {
-            enhancers[sessionId] = enhancer
-          }
-          true
-        } catch (_: UnsupportedOperationException) {
-          if (existing == null) {
-            safeRelease(enhancer)
-          } else {
-            releaseSessionLocked(sessionId)
-          }
-          false
-        } catch (_: RuntimeException) {
-          if (existing == null) {
-            safeRelease(enhancer)
-          } else {
-            releaseSessionLocked(sessionId)
-          }
-          false
-        }
+        applyFreshEnhancerLocked(sessionId, clampedGainMb)
       }
     }
 
@@ -74,6 +58,24 @@ class AudioBoostModule : Module() {
           safeRelease(enhancer)
         }
       }
+    }
+  }
+
+  private fun applyFreshEnhancerLocked(sessionId: Int, gainMb: Int): Boolean {
+    val enhancer = try {
+      LoudnessEnhancer(sessionId)
+    } catch (_: RuntimeException) {
+      // Includes UnsupportedOperationException.
+      return false
+    }
+    return try {
+      enhancer.setTargetGain(gainMb)
+      enhancer.enabled = true
+      enhancers[sessionId] = enhancer
+      true
+    } catch (_: RuntimeException) {
+      safeRelease(enhancer)
+      false
     }
   }
 
