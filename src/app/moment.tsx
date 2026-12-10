@@ -5,7 +5,7 @@ import * as MediaLibrary from 'expo-media-library';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -44,6 +44,16 @@ import { useTheme } from '@/theme/theme-provider';
 
 const CLIP_ALBUM = '53XY';
 
+/** Best-effort removal of a temporary exported clip in `Paths.cache/clips/`. */
+function deleteTempClip(uri: string) {
+  try {
+    const file = new File(uri);
+    if (file.exists) file.delete();
+  } catch (e) {
+    console.warn('[moments] failed to delete temporary clip:', e);
+  }
+}
+
 export default function MomentScreen() {
   const { momentId } = useLocalSearchParams<{ momentId: string }>();
   const { colors, spacing, radius } = useTheme();
@@ -60,6 +70,25 @@ export default function MomentScreen() {
     null,
   );
   const [savingClip, setSavingClip] = useState(false);
+
+  // Synchronous re-entrancy locks: state updates are async, so a quick double
+  // tap could otherwise start two exports/saves before `exportingClip` /
+  // `savingClip` re-render.
+  const exportingRef = useRef(false);
+  const savingRef = useRef(false);
+  const mountedRef = useRef(true);
+  const activeMomentIdRef = useRef(momentId);
+
+  useEffect(() => {
+    activeMomentIdRef.current = momentId;
+  }, [momentId]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -147,13 +176,15 @@ export default function MomentScreen() {
 
   const onExportClipLength = useCallback(
     async (lengthSec: ClipLengthSec) => {
-      if (!moment || exportingClip) return;
+      if (!moment || exportingRef.current || !ClipExporter.isAvailable()) return;
       const resolved = resolveMomentTarget(moment, videos);
       if (resolved.kind === 'missing') {
         setClipPickerOpen(false);
         return;
       }
 
+      const exportMomentId = moment.id;
+      exportingRef.current = true;
       setClipPickerOpen(false);
       setExportingClip(true);
       try {
@@ -168,22 +199,37 @@ export default function MomentScreen() {
           endMs,
           outFile.uri,
         );
+        if (!mountedRef.current || activeMomentIdRef.current !== exportMomentId) {
+          // The user left (or switched moments) mid-export — nobody will see
+          // the "Clip ready" sheet, so don't leave the MP4 behind in cache.
+          deleteTempClip(result.uri);
+          return;
+        }
         setExportedClip({ uri: result.uri, lengthSec });
       } catch (e) {
         console.warn('[moments] failed to export clip:', e);
+        if (!mountedRef.current || activeMomentIdRef.current !== exportMomentId) return;
         Alert.alert(
           'Export failed',
           'Could not export a clip from this video. Some codecs or containers cannot be remuxed directly.',
         );
       } finally {
-        setExportingClip(false);
+        exportingRef.current = false;
+        if (mountedRef.current) setExportingClip(false);
       }
     },
-    [exportingClip, moment, videos],
+    [moment, videos],
   );
 
+  const onCloseClipModal = useCallback(() => {
+    if (savingRef.current) return;
+    // Closing without sharing: the temp MP4 is no longer reachable from the UI.
+    if (exportedClip) deleteTempClip(exportedClip.uri);
+    setExportedClip(null);
+  }, [exportedClip]);
+
   const onShareClip = useCallback(async () => {
-    if (!exportedClip) return;
+    if (!exportedClip || savingRef.current) return;
     const uri = exportedClip.uri;
     setExportedClip(null);
     try {
@@ -194,21 +240,28 @@ export default function MomentScreen() {
       await Sharing.shareAsync(uri, { mimeType: 'video/mp4' });
     } catch (e) {
       console.warn('[moments] failed to share clip:', e);
+      if (!mountedRef.current) return;
       Alert.alert('Share failed', 'Something went wrong sharing this clip.');
     }
   }, [exportedClip]);
 
   const onSaveClipToGallery = useCallback(async () => {
-    if (!exportedClip || savingClip) return;
+    if (!exportedClip || savingRef.current) return;
     const uri = exportedClip.uri;
+    const saveMomentId = activeMomentIdRef.current;
+    const isStale = () => !mountedRef.current || activeMomentIdRef.current !== saveMomentId;
+    savingRef.current = true;
     setSavingClip(true);
     try {
       const { granted } = await MediaLibrary.requestPermissionsAsync(true);
+      if (isStale()) return;
       if (!granted) {
         Alert.alert('Permission needed', 'Allow media access to save this clip to your gallery.');
         return;
       }
       const asset = await MediaLibrary.Asset.create(uri);
+      // The gallery now owns a copy; the cached temp file is no longer needed.
+      deleteTempClip(uri);
       try {
         const album = await MediaLibrary.Album.get(CLIP_ALBUM);
         if (album) await album.add([asset]);
@@ -216,24 +269,29 @@ export default function MomentScreen() {
       } catch (e) {
         console.warn('[moments] saved clip but could not file it under album:', e);
       }
+      if (isStale()) return;
       setExportedClip(null);
       ToastAndroid.show('Saved clip to gallery', ToastAndroid.SHORT);
     } catch (e) {
       console.warn('[moments] failed to save clip to gallery:', e);
+      if (isStale()) return;
       Alert.alert('Could not save', 'Something went wrong saving the clip to your gallery.');
     } finally {
-      setSavingClip(false);
+      savingRef.current = false;
+      if (mountedRef.current) setSavingClip(false);
     }
-  }, [exportedClip, savingClip]);
+  }, [exportedClip]);
 
   const onDelete = useCallback(() => {
-    if (!moment) return;
+    // Deleting mid-export would race the remux reading this moment's source.
+    if (!moment || exportingRef.current) return;
     Alert.alert('Delete moment', 'Delete this moment and its saved frame?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
         style: 'destructive',
         onPress: async () => {
+          if (exportingRef.current) return;
           // Row first, then the file: if the database delete throws, the
           // frame survives and the row still resolves to it — a leaked JPEG
           // nothing references, invisible to the user. Deleting the frame
@@ -284,6 +342,7 @@ export default function MomentScreen() {
 
   const target = resolveMomentTarget(moment, videos);
   const missing = target.kind === 'missing';
+  const clipExportAvailable = ClipExporter.isAvailable();
 
   return (
     <Screen style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.lg }}>
@@ -345,18 +404,20 @@ export default function MomentScreen() {
               title={moment.note ? 'Edit note' : 'Add note'}
               onPress={() => setNoteOpen(true)}
             />
-            <ListItem
-              title={exportingClip ? 'Exporting clip…' : 'Export clip'}
-              subtitle={
-                missing
-                  ? 'File no longer on this device'
-                  : exportingClip
-                    ? 'Remuxing lossless MP4 clip'
-                    : 'Save or share a 5s, 10s, or 15s clip'
-              }
-              trailing={exportingClip ? <ActivityIndicator size="small" color={colors.primary} /> : undefined}
-              onPress={missing || exportingClip ? undefined : () => setClipPickerOpen(true)}
-            />
+            {clipExportAvailable && (
+              <ListItem
+                title={exportingClip ? 'Exporting clip…' : 'Export clip'}
+                subtitle={
+                  missing
+                    ? 'File no longer on this device'
+                    : exportingClip
+                      ? 'Remuxing lossless MP4 clip'
+                      : 'Save or share a 5s, 10s, or 15s clip'
+                }
+                trailing={exportingClip ? <ActivityIndicator size="small" color={colors.primary} /> : undefined}
+                onPress={missing || exportingClip ? undefined : () => setClipPickerOpen(true)}
+              />
+            )}
             <ListItem
               title="Share frame"
               subtitle={moment.frameUri ? undefined : 'This moment has no saved frame'}
@@ -367,7 +428,11 @@ export default function MomentScreen() {
               subtitle={moment.frameUri ? undefined : 'This moment has no saved frame'}
               onPress={moment.frameUri ? onSaveToGallery : undefined}
             />
-            <ListItem title="Delete moment" onPress={onDelete} />
+            <ListItem
+              title="Delete moment"
+              subtitle={exportingClip ? 'Wait for the clip export to finish' : undefined}
+              onPress={exportingClip ? undefined : onDelete}
+            />
           </SettingsGroup>
         </View>
       </ScrollView>
@@ -437,14 +502,8 @@ export default function MomentScreen() {
         <Modal
           transparent
           animationType="slide"
-          onRequestClose={() => {
-            if (!savingClip) setExportedClip(null);
-          }}>
-          <Pressable
-            style={styles.sheetBackdrop}
-            onPress={() => {
-              if (!savingClip) setExportedClip(null);
-            }}>
+          onRequestClose={onCloseClipModal}>
+          <Pressable style={styles.sheetBackdrop} onPress={onCloseClipModal}>
             <Pressable
               style={[
                 styles.sheet,
@@ -482,10 +541,7 @@ export default function MomentScreen() {
                 </SettingsGroup>
               </View>
               <View style={[styles.sheetActions, { marginTop: spacing.md }]}>
-                <PressableScale
-                  onPress={() => {
-                    if (!savingClip) setExportedClip(null);
-                  }}>
+                <PressableScale onPress={onCloseClipModal}>
                   <Text style={[styles.sheetActionText, { color: colors.onSurfaceVariant ?? '#999' }]}>
                     Close
                   </Text>
