@@ -101,10 +101,91 @@ export function TracksSheet({
           <View style={[styles.handle, { backgroundColor: colors.outline ?? '#555' }]} />
 
           <ScrollView showsVerticalScrollIndicator={false}>
+            {showAudioSection && (
+              <>
+                <Text
+                  style={[
+                    styles.sectionTitle,
+                    {
+                      color: colors.onSurfaceVariant ?? '#aaa',
+                      marginHorizontal: spacing.lg,
+                    },
+                  ]}>
+                  Audio
+                </Text>
+
+                {onSelectAudioBoost && (
+                  <View
+                    style={[
+                      styles.boostSection,
+                      { paddingHorizontal: spacing.lg, paddingTop: spacing.xs, paddingBottom: spacing.xs },
+                    ]}>
+                    <Text style={[styles.boostLabel, { color: colors.onSurface ?? '#fff' }]}>
+                      Audio Boost
+                    </Text>
+                    <View style={styles.boostChips}>
+                      {AUDIO_BOOST_LEVELS.map((level) => {
+                        const isSelected = currentBoostMb === level;
+                        return (
+                          <PressableScale
+                            key={level}
+                            onPress={() => onSelectAudioBoost(level)}
+                            style={[
+                              styles.boostChip,
+                              {
+                                backgroundColor: isSelected
+                                  ? (colors.primary ?? '#90caf9')
+                                  : (colors.surfaceContainerHigh ??
+                                    colors.surfaceVariant ??
+                                    'rgba(255,255,255,0.1)'),
+                                borderRadius: radius.pill,
+                              },
+                            ]}>
+                            <Text
+                              style={[
+                                styles.boostChipText,
+                                {
+                                  color: isSelected
+                                    ? (colors.onPrimary ?? '#000')
+                                    : (colors.onSurface ?? '#fff'),
+                                },
+                              ]}>
+                              {formatAudioBoost(level)}
+                            </Text>
+                          </PressableScale>
+                        );
+                      })}
+                    </View>
+                  </View>
+                )}
+
+                {hasAudioTracks &&
+                  audioTracks.map((track, i) => (
+                    <TrackRow
+                      key={track.id ?? `audio-${i}`}
+                      label={audioLabels[i]}
+                      isActive={
+                        activeAudio !== null &&
+                        (track.id !== undefined
+                          ? track.id === activeAudio.id
+                          : track.language === activeAudio.language)
+                      }
+                      onPress={() => handleSelectAudio(track)}
+                      colors={colors}
+                      spacing={spacing}
+                    />
+                  ))}
+              </>
+            )}
+
             <Text
               style={[
                 styles.sectionTitle,
-                { color: colors.onSurfaceVariant ?? '#aaa', marginHorizontal: spacing.lg },
+                {
+                  color: colors.onSurfaceVariant ?? '#aaa',
+                  marginHorizontal: spacing.lg,
+                  marginTop: showAudioSection ? spacing.md : 0,
+                },
               ]}>
               External subtitles
             </Text>
@@ -307,83 +388,6 @@ export function TracksSheet({
               </>
             )}
 
-            {showAudioSection && (
-              <>
-                <Text
-                  style={[
-                    styles.sectionTitle,
-                    {
-                      color: colors.onSurfaceVariant ?? '#aaa',
-                      marginHorizontal: spacing.lg,
-                      marginTop: spacing.md,
-                    },
-                  ]}>
-                  Audio
-                </Text>
-
-                {hasAudioTracks &&
-                  audioTracks.map((track, i) => (
-                    <TrackRow
-                      key={track.id ?? `audio-${i}`}
-                      label={audioLabels[i]}
-                      isActive={
-                        activeAudio !== null &&
-                        (track.id !== undefined
-                          ? track.id === activeAudio.id
-                          : track.language === activeAudio.language)
-                      }
-                      onPress={() => handleSelectAudio(track)}
-                      colors={colors}
-                      spacing={spacing}
-                    />
-                  ))}
-
-                {onSelectAudioBoost && (
-                  <View
-                    style={[
-                      styles.boostSection,
-                      { paddingHorizontal: spacing.lg, paddingTop: spacing.xs },
-                    ]}>
-                    <Text style={[styles.boostLabel, { color: colors.onSurface ?? '#fff' }]}>
-                      Audio Boost
-                    </Text>
-                    <View style={styles.boostChips}>
-                      {AUDIO_BOOST_LEVELS.map((level) => {
-                        const isSelected = currentBoostMb === level;
-                        return (
-                          <PressableScale
-                            key={level}
-                            onPress={() => onSelectAudioBoost(level)}
-                            style={[
-                              styles.boostChip,
-                              {
-                                backgroundColor: isSelected
-                                  ? (colors.primary ?? '#90caf9')
-                                  : (colors.surfaceContainerHigh ??
-                                    colors.surfaceVariant ??
-                                    'rgba(255,255,255,0.1)'),
-                                borderRadius: radius.pill,
-                              },
-                            ]}>
-                            <Text
-                              style={[
-                                styles.boostChipText,
-                                {
-                                  color: isSelected
-                                    ? (colors.onPrimary ?? '#000')
-                                    : (colors.onSurface ?? '#fff'),
-                                },
-                              ]}>
-                              {formatAudioBoost(level)}
-                            </Text>
-                          </PressableScale>
-                        );
-                      })}
-                    </View>
-                  </View>
-                )}
-              </>
-            )}
           </ScrollView>
         </Pressable>
       </Pressable>
