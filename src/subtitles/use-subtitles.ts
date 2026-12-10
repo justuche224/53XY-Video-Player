@@ -213,6 +213,21 @@ export function useSubtitles({
     }
   }, [folderUri, videoName]);
 
+  const clearSecondarySubtitle = useCallback(() => {
+    secondaryLoadSeqRef.current += 1;
+    setSecondaryCues(null);
+    setSecondaryActive(null);
+    setSecondaryText('');
+    secondaryShownRef.current = '';
+  }, []);
+
+  // Read inside applyLoad after its await, so the check sees the secondary
+  // track as it is when the primary commits, not when the load started.
+  const secondaryActiveRef = useRef<ActiveSubtitle | null>(null);
+  useEffect(() => {
+    secondaryActiveRef.current = secondaryActive;
+  }, [secondaryActive]);
+
   // `isCancelled` is checked right after the read resolves, before any state
   // write: `loadSubtitle`'s await can outlive the video that requested it
   // (the screen stays mounted across next/prev/autoplay — see
@@ -248,6 +263,16 @@ export function useSubtitles({
       }
       setCues(loaded.cues);
       setActive({ uri: loaded.uri, name: loaded.name, relativePath });
+      // Loading the secondary track as the primary would show every line twice.
+      const secondary = secondaryActiveRef.current;
+      if (
+        secondary &&
+        (secondary.uri === loaded.uri ||
+          secondary.uri === uri ||
+          (relativePath !== null && secondary.relativePath === relativePath))
+      ) {
+        clearSecondarySubtitle();
+      }
       // Mutually exclusive with embedded tracks. `useVideoPlayer` releases
       // the previous player during the commit in which `uri` changes, which
       // can land while this function was parked on the `loadSubtitle` await
@@ -267,7 +292,7 @@ export function useSubtitles({
         await setSubtitlePrefs(db, videoId, uri, delayRef.current, Date.now());
       }
     },
-    [db, player, videoId],
+    [db, player, videoId, clearSecondarySubtitle],
   );
 
   const applySecondaryLoad = useCallback(
@@ -559,14 +584,6 @@ export function useSubtitles({
     },
     [folderUri, applyLoad],
   );
-
-  const clearSecondarySubtitle = useCallback(() => {
-    secondaryLoadSeqRef.current += 1;
-    setSecondaryCues(null);
-    setSecondaryActive(null);
-    setSecondaryText('');
-    secondaryShownRef.current = '';
-  }, []);
 
   const clearSubtitle = useCallback(() => {
     loadSeqRef.current += 1;

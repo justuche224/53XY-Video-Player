@@ -87,10 +87,13 @@ export function BottomBar({
         loopRange={loopRange}
       />
       <View style={styles.row}>
-        <Text style={styles.timeText}>
+        <Text style={styles.timeText} numberOfLines={1} allowFontScaling={false}>
           {formatTime(positionSec)}
         </Text>
-        <Text style={[styles.timeText, { opacity: 0.6 }]}>
+        <Text
+          style={[styles.timeText, { opacity: 0.6 }]}
+          numberOfLines={1}
+          allowFontScaling={false}>
           {formatTime(durationSec)}
         </Text>
         <View style={styles.rightControls}>
@@ -123,7 +126,10 @@ export function BottomBar({
                   borderRadius: radius.pill,
                 },
               ]}>
-              <Text style={[styles.chipText, abLoopActive && { color: colors.onPrimary }]}>
+              <Text
+                style={[styles.chipText, abLoopActive && { color: colors.onPrimary }]}
+                numberOfLines={1}
+                allowFontScaling={false}>
                 {abLoopLabel ?? 'A-B'}
               </Text>
             </PlayerPressableScale>
@@ -137,7 +143,9 @@ export function BottomBar({
               styles.chip,
               { backgroundColor: ON_ARTWORK.tonal, borderRadius: radius.pill },
             ]}>
-            <Text style={styles.chipText}>{rateLabel}</Text>
+            <Text style={styles.chipText} numberOfLines={1} allowFontScaling={false}>
+              {rateLabel}
+            </Text>
           </PlayerPressableScale>
         </View>
       </View>
@@ -163,7 +171,7 @@ const styles = StyleSheet.create({
     marginLeft: 'auto',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
   momentNavGroup: {
     height: 36,
@@ -179,7 +187,7 @@ const styles = StyleSheet.create({
   },
   chip: {
     height: 36,
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },

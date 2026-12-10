@@ -5,7 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useFonts, SpaceGrotesk_600SemiBold, SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ErrorBoundary } from '@/components/error-boundary';
 import { runMigrations } from '@/db/migrate';
@@ -36,7 +36,7 @@ function ThemedStatusBar() {
   return <StatusBar style={isDark ? 'light' : 'dark'} />;
 }
 
-function ExternalIntentHandler() {
+function ExternalIntentHandler({ onInitialIntentResolved }: { onInitialIntentResolved: () => void }) {
   const router = useRouter();
   const navigation = useNavigationContainerRef();
   const handledInitialUrl = useRef(false);
@@ -62,7 +62,11 @@ function ExternalIntentHandler() {
         return;
       }
       pendingUri = uri;
-      router.push({ pathname: '/player', params: { videoId: uri, uri, title, external: '1' } });
+      const target = { pathname: '/player' as const, params: { videoId: uri, uri, title, external: '1' } };
+      // Replace an already-open player so consecutive external videos never
+      // stack two live players (dual audio, doubled native resources).
+      if (current?.name === 'player') router.replace(target);
+      else router.push(target);
     };
 
     const subscription = Linking.addEventListener('url', ({ url }) => {
@@ -79,21 +83,33 @@ function ExternalIntentHandler() {
       if (openedFromEvent) return;
       const parsed = parseExternalVideoIntent(url);
       if (parsed) openVideo(parsed);
-    }).catch((error) => console.warn('[external-intent] failed to read initial URL:', error));
+    }).catch((error) => {
+      console.warn('[external-intent] failed to read initial URL:', error);
+    }).finally(() => {
+      // Resolved in the same tick as the cold-start push (if any) so the
+      // onboarding gate sees `/player?external=1` rather than the old route.
+      if (active) onInitialIntentResolved();
+    });
 
     return () => {
       active = false;
       subscription.remove();
       navigationSubscription();
     };
-  }, [navigation, router]);
+  }, [navigation, router, onInitialIntentResolved]);
 
   return null;
 }
 
-function LibraryOnboardingGate() {
+/**
+ * Onboarding is held back until the cold-start intent has been checked:
+ * otherwise a fresh install opened via "Open with" would be replaced to
+ * `/onboarding` before the external player route is pushed.
+ */
+function LibraryOnboardingGate({ initialIntentResolved }: { initialIntentResolved: boolean }) {
   const pathname = usePathname();
   const { external } = useGlobalSearchParams<{ external?: string }>();
+  if (!initialIntentResolved) return null;
   return pathname === '/player' && external === '1' ? null : <OnboardingGate />;
 }
 
@@ -137,6 +153,8 @@ export default function RootLayout() {
   // forever — a permanently blank app behind a splash that never hides.
   // Degrading to system fonts on failure is strictly better than a brick.
   const [fontsLoaded, fontsError] = useFonts({ SpaceGrotesk_600SemiBold, SpaceGrotesk_700Bold });
+  const [initialIntentResolved, setInitialIntentResolved] = useState(false);
+  const handleInitialIntentResolved = useCallback(() => setInitialIntentResolved(true), []);
   useSplashWatchdog();
 
   if (!fontsLoaded && !fontsError) return null;
@@ -151,7 +169,7 @@ export default function RootLayout() {
                 <GatedLibraryProvider>
                   <ThemeProvider>
                     <SplashGate />
-                    <LibraryOnboardingGate />
+                    <LibraryOnboardingGate initialIntentResolved={initialIntentResolved} />
                     <ThemedStatusBar />
                     <ThumbnailSweep />
                     <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
@@ -167,7 +185,7 @@ export default function RootLayout() {
                       <Stack.Screen name="settings/hidden-folders" />
                       <Stack.Screen name="settings/about" />
                     </Stack>
-                    <ExternalIntentHandler />
+                    <ExternalIntentHandler onInitialIntentResolved={handleInitialIntentResolved} />
                   </ThemeProvider>
                 </GatedLibraryProvider>
               </MediaAccessProvider>

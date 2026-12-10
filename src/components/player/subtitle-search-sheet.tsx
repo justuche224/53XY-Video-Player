@@ -1,6 +1,6 @@
 // src/components/player/subtitle-search-sheet.tsx
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -48,15 +48,33 @@ export function SubtitleSearchSheet({
     [cues, positionSec, delayMs],
   );
 
-  // Scroll to the active cue when the sheet opens with an empty query.
+  // Read through a ref so 1Hz `timeUpdate` ticks don't re-trigger the
+  // open-scroll effect below (which would yank the list out from under the
+  // user's finger while they browse).
+  const activeIndexRef = useRef(activeIndex);
   useEffect(() => {
-    if (!visible || query.trim().length > 0 || activeIndex <= 0 || activeIndex >= hits.length) {
+    activeIndexRef.current = activeIndex;
+  }, [activeIndex]);
+  const didScrollOnOpenRef = useRef(false);
+
+  // Scroll to the active cue once when the sheet opens (or the query is
+  // cleared back to empty) — never again on later position updates.
+  useEffect(() => {
+    if (!visible || query.trim().length > 0) {
+      didScrollOnOpenRef.current = false;
+      return;
+    }
+    if (didScrollOnOpenRef.current || hits.length === 0) return;
+    const index = activeIndexRef.current;
+    if (index <= 0 || index >= hits.length) {
+      didScrollOnOpenRef.current = true;
       return;
     }
     const id = requestAnimationFrame(() => {
+      didScrollOnOpenRef.current = true;
       try {
         listRef.current?.scrollToIndex({
-          index: activeIndex,
+          index,
           animated: false,
           viewPosition: 0.3,
         });
@@ -65,7 +83,7 @@ export function SubtitleSearchSheet({
       }
     });
     return () => cancelAnimationFrame(id);
-  }, [visible, query, activeIndex, hits.length]);
+  }, [visible, query, hits.length]);
 
   const handleSelectHit = useCallback(
     (hit: SubtitleSearchHit) => {
@@ -139,7 +157,12 @@ export function SubtitleSearchSheet({
 
   return (
     <Modal transparent visible={visible} animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView style={styles.fill} behavior="padding">
+      <KeyboardAvoidingView
+        style={styles.fill}
+        // Android already resizes the window for the keyboard; adding padding
+        // on top double-shrinks the sheet and pushes the header off-screen in
+        // landscape.
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.backdrop}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
           <View
@@ -211,6 +234,7 @@ const styles = StyleSheet.create({
   },
   sheet: {
     height: '75%',
+    maxHeight: '85%',
   },
   handle: {
     width: 36,

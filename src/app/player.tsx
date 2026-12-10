@@ -99,6 +99,9 @@ import { useTheme } from '@/theme/theme-provider';
 // the full 0→1 brightness/volume range.
 const VERTICAL_GAIN = 2;
 
+// Minimum gap between A–B loop-back seeks (see checkAbLoop).
+const AB_LOOP_SEEK_COOLDOWN_MS = 350;
+
 export default function PlayerScreen() {
   const params = useLocalSearchParams<{
     videoId: string;
@@ -557,15 +560,24 @@ export default function PlayerScreen() {
     zoomMaxScale.value = maxPinchScale(screen, naturalSize, pixelRatio);
   }, [screen.width, screen.height, naturalSize, pixelRatio, zoomMaxScale]);
 
+  // ExoPlayer seeks are async: `currentTime` can still read past B for a few
+  // ticks after we seek back to A, so without a cooldown the 150ms poll and
+  // timeUpdate would each issue another seek. The end-of-media path bypasses
+  // it (it must always loop).
+  const lastLoopSeekAtRef = useRef(0);
   const checkAbLoop = useCallback((ended = false) => {
     const loop = abLoopRef.current;
     if (loop.kind !== 'active' || AppState.currentState !== 'active') return false;
+    if (!ended && Date.now() - lastLoopSeekAtRef.current < AB_LOOP_SEEK_COOLDOWN_MS) return false;
 
     let looped = false;
     ignoreIfReleased(() => {
+      // Paused (e.g. user scrubbed past B while paused): don't fight them.
+      if (!ended && !player.playing) return;
       const target = loopBackTarget(loop, ended ? player.duration : player.currentTime);
       if (target === null) return;
       player.currentTime = target;
+      lastLoopSeekAtRef.current = Date.now();
       setPositionSec(target);
       lastPositionSecRef.current = target;
       looped = true;
@@ -1064,7 +1076,14 @@ export default function PlayerScreen() {
   const handleNextMoment = useCallback(() => handleJumpMoment('next'), [handleJumpMoment]);
 
   function handleToggleAbLoop() {
-    const next = advanceAbLoop(abLoopRef.current, lastPositionSecRef.current);
+    // Live position: lastPositionSecRef only updates on ~1Hz timeUpdate ticks,
+    // so it can be up to a second stale when the user taps A or B.
+    let position = lastPositionSecRef.current;
+    ignoreIfReleased(() => {
+      const live = player.currentTime;
+      if (Number.isFinite(live)) position = live;
+    }, 'handleToggleAbLoop');
+    const next = advanceAbLoop(abLoopRef.current, position);
     abLoopRef.current = next;
     setAbLoop(next);
 
@@ -1682,19 +1701,23 @@ export default function PlayerScreen() {
               onAdjustDelay={() => setDelayBarVisible(true)}
               onSearchSubtitles={openSubtitleSearch}
               audioBoostMb={audioBoost.gainMb}
-              onSelectAudioBoost={(mb) => void audioBoost.setGainMb(mb)}
+              onSelectAudioBoost={
+                audioBoost.available ? (mb) => void audioBoost.setGainMb(mb) : undefined
+              }
               onClose={() => setTracksSheetVisible(false)}
             />
           )}
 
-          <SubtitleSearchSheet
-            visible={subtitleSearchVisible}
-            cues={subtitles.cues}
-            delayMs={subtitles.delayMs}
-            positionSec={positionSec}
-            onSeek={handleSeek}
-            onClose={closeSubtitleSearch}
-          />
+          {subtitleSearchVisible && (
+            <SubtitleSearchSheet
+              visible={subtitleSearchVisible}
+              cues={subtitles.cues}
+              delayMs={subtitles.delayMs}
+              positionSec={positionSec}
+              onSeek={handleSeek}
+              onClose={closeSubtitleSearch}
+            />
+          )}
         </>
       ))}
 
