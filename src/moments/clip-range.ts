@@ -12,10 +12,10 @@ export function computeClipRange(
   durationMs: number | null,
   lengthSec: number,
 ): { startMs: number; endMs: number } {
-  const lengthMs = Math.max(0, Math.round(lengthSec * 1000));
+  const lengthMs = Number.isFinite(lengthSec) ? Math.max(0, Math.round(lengthSec * 1000)) : 0;
   const safePos = Number.isFinite(positionMs) ? Math.max(0, Math.round(positionMs)) : 0;
   const maxDuration =
-    durationMs !== null && Number.isFinite(durationMs) && durationMs > 0
+    durationMs !== null && Number.isFinite(durationMs) && Math.round(durationMs) > 0
       ? Math.round(durationMs)
       : null;
 

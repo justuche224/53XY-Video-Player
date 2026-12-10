@@ -68,4 +68,18 @@ describe('computeClipRange', () => {
       endMs: 120_000,
     });
   });
+
+  it('treats a sub-millisecond durationMs (rounds to 0) as unknown duration', () => {
+    expect(computeClipRange(30_000, 0.4, 10)).toEqual({
+      startMs: 25_000,
+      endMs: 35_000,
+    });
+  });
+
+  it('treats a non-finite lengthSec as a zero-length clip instead of NaN', () => {
+    expect(computeClipRange(30_000, 120_000, Number.NaN)).toEqual({
+      startMs: 30_000,
+      endMs: 30_000,
+    });
+  });
 });
