@@ -218,7 +218,7 @@ export default function LibraryScreen() {
   const onMode = useCallback((v: Mode) => {
     setMode(v);
     setSelectedKeys(new Set());
-    setSetting(db, 'mode', v);
+    setSetting(db, 'mode', v).catch((e) => console.warn('[library] failed to persist setting:', e));
   }, [db]);
 
   // A new search hides groups; acting on selections the user can no longer
@@ -226,14 +226,14 @@ export default function LibraryScreen() {
   useEffect(() => {
     setSelectedKeys(new Set());
   }, [query]);
-  const onLayout = useCallback((v: Layout) => { setLayout(v); setSetting(db, 'layout', v); }, [db]);
+  const onLayout = useCallback((v: Layout) => { setLayout(v); setSetting(db, 'layout', v).catch((e) => console.warn('[library] failed to persist setting:', e)); }, [db]);
 
   const onSort = useCallback(
     (key: SortKey, dir: SortDir) => {
       setSortKey(key);
       setSortDir(dir);
-      setSetting(db, 'sort.key', key);
-      setSetting(db, 'sort.dir', dir);
+      setSetting(db, 'sort.key', key).catch((e) => console.warn('[library] failed to persist setting:', e));
+      setSetting(db, 'sort.dir', dir).catch((e) => console.warn('[library] failed to persist setting:', e));
     },
     [db],
   );

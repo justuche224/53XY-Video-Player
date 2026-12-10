@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
   Alert,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -166,8 +167,9 @@ export default function MomentScreen() {
   const onSaveToGallery = useCallback(async () => {
     if (!moment?.frameUri) return;
     const result = await saveFrameToGallery(moment.frameUri);
-    if (result === 'saved') ToastAndroid.show('Saved to gallery', ToastAndroid.SHORT);
-    else if (result === 'denied') {
+    if (result === 'saved') {
+      if (Platform.OS === 'android') ToastAndroid.show('Saved to gallery', ToastAndroid.SHORT);
+    } else if (result === 'denied') {
       Alert.alert('Permission needed', 'Allow photo access to save this frame to your gallery.');
     } else {
       Alert.alert('Could not save', 'Something went wrong saving the frame.');
@@ -271,7 +273,7 @@ export default function MomentScreen() {
       }
       if (isStale()) return;
       setExportedClip(null);
-      ToastAndroid.show('Saved clip to gallery', ToastAndroid.SHORT);
+      if (Platform.OS === 'android') ToastAndroid.show('Saved clip to gallery', ToastAndroid.SHORT);
     } catch (e) {
       console.warn('[moments] failed to save clip to gallery:', e);
       if (isStale()) return;
