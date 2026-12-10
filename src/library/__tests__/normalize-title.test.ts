@@ -20,6 +20,11 @@ describe('normalizeTitle', () => {
     ['Squid_Game_EP12.mkv', 'Squid Game'],
     ['Squid Game Ep.03.mkv', 'Squid Game'],
     ['[SubsPlease] Frieren - 09 (1080p) [ABCD1234].mkv', 'Frieren'],
+    ["[TIF]_S01_E01_Grey's_Anatomy_720p.mkv", "Grey's Anatomy"],
+    ["[TIF]_S01_E02_Grey's_Anatomy_720p.mkv", "Grey's Anatomy"],
+    ["S01E01 - Grey's Anatomy 1080p.mkv", "Grey's Anatomy"],
+    ['Season 1 Episode 03 - Succession 720p @TvChannel.mkv', 'Succession'],
+    ['[Group] 1x05 Severance (2022) 1080p.mkv', 'Severance'],
   ])('strips episode markers: %s -> %s', (input, expected) => {
     expect(normalizeTitle(input)).toBe(expected);
   });
