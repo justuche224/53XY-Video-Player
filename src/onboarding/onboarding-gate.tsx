@@ -1,5 +1,5 @@
 import { usePathname, useRouter } from 'expo-router';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { useOnboarding } from './onboarding-provider';
 
@@ -21,15 +21,30 @@ import { useOnboarding } from './onboarding-provider';
  * slide index reset). Funneling the navigation through this single effect
  * makes a duplicate structurally impossible: it already re-runs on every
  * `status`/`pathname` change and already no-ops once `pathname` catches up.
+ *
+ * `shouldDefer` lets the host veto the redirect for the current route (the
+ * cold-start external player). Because the effect re-runs on every `pathname`
+ * change, a deferred redirect fires as soon as the user leaves that route.
  */
-export function OnboardingGate() {
+export function OnboardingGate({ shouldDefer }: { shouldDefer?: () => boolean } = {}) {
   const { status } = useOnboarding();
   const router = useRouter();
   const pathname = usePathname();
+  // Latest-ref so a new closure each render never re-runs the effect on its
+  // own. Declared before the redirect effect so it is updated first.
+  const shouldDeferRef = useRef(shouldDefer);
+  useEffect(() => {
+    shouldDeferRef.current = shouldDefer;
+  }, [shouldDefer]);
 
   useEffect(() => {
     if (status !== 'needed') return;
     if (pathname === '/onboarding') return;
+    // Checked at the moment of navigating, not at render: `pathname` can lag
+    // the navigation container by one commit (it only updates in the
+    // container's post-commit `onStateChange`), so a just-pushed route that
+    // must not be replaced is only visible through the container itself.
+    if (shouldDeferRef.current?.()) return;
     router.replace('/onboarding');
   }, [status, pathname, router]);
 

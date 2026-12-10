@@ -18,3 +18,18 @@ export function parseExternalVideoIntent(
   }
   return { uri: url, title };
 }
+
+/**
+ * True when a navigation route (as returned by the container ref's
+ * `getCurrentRoute()`) is the player opened from an external "Open with"
+ * intent. Read from the container rather than `usePathname()`: the container
+ * state updates synchronously on dispatch, while expo-router's route info only
+ * catches up in a post-commit effect.
+ */
+export function isExternalPlayerRoute(
+  route: { name?: string; params?: object } | null | undefined,
+): boolean {
+  if (!route || route.name !== 'player') return false;
+  const params = route.params as { external?: unknown } | undefined;
+  return params?.external === '1';
+}

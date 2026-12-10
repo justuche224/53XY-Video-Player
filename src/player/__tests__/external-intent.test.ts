@@ -1,4 +1,4 @@
-import { parseExternalVideoIntent } from '../external-intent';
+import { isExternalPlayerRoute, parseExternalVideoIntent } from '../external-intent';
 
 describe('parseExternalVideoIntent', () => {
   it.each([
@@ -32,5 +32,22 @@ describe('parseExternalVideoIntent', () => {
     'content:/provider/Clip.mp4',
   ])('rejects %p', (url) => {
     expect(parseExternalVideoIntent(url)).toBeNull();
+  });
+});
+
+describe('isExternalPlayerRoute', () => {
+  it('is true for the player route opened from an external intent', () => {
+    expect(isExternalPlayerRoute({ name: 'player', params: { external: '1', uri: 'content://x' } })).toBe(true);
+  });
+
+  it('is false for a library-launched player', () => {
+    expect(isExternalPlayerRoute({ name: 'player', params: { videoId: '42' } })).toBe(false);
+    expect(isExternalPlayerRoute({ name: 'player' })).toBe(false);
+  });
+
+  it('is false for other routes and for a missing route', () => {
+    expect(isExternalPlayerRoute({ name: '(tabs)', params: { external: '1' } })).toBe(false);
+    expect(isExternalPlayerRoute(undefined)).toBe(false);
+    expect(isExternalPlayerRoute(null)).toBe(false);
   });
 });

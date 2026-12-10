@@ -16,7 +16,7 @@ import { ThumbnailSweep } from '@/media/thumbnail-sweep';
 import { OnboardingGate } from '@/onboarding/onboarding-gate';
 import { OnboardingProvider, useOnboarding } from '@/onboarding/onboarding-provider';
 import { MediaAccessProvider } from '@/permissions/media-access-provider';
-import { parseExternalVideoIntent } from '@/player/external-intent';
+import { isExternalPlayerRoute, parseExternalVideoIntent } from '@/player/external-intent';
 import { ThemeProvider, useTheme } from '@/theme/theme-provider';
 
 SplashScreen.preventAutoHideAsync();
@@ -35,6 +35,8 @@ function ThemedStatusBar() {
   const { isDark } = useTheme();
   return <StatusBar style={isDark ? 'light' : 'dark'} />;
 }
+
+const INITIAL_URL_TIMEOUT_MS = 2000;
 
 function ExternalIntentHandler({ onInitialIntentResolved }: { onInitialIntentResolved: () => void }) {
   const router = useRouter();
@@ -77,6 +79,13 @@ function ExternalIntentHandler({ onInitialIntentResolved }: { onInitialIntentRes
       openVideo(parsed);
     });
 
+    // `getInitialURL` should settle immediately on Android; if it ever hangs,
+    // stop holding back onboarding (and the splash) after a short grace
+    // period. A late URL still opens the player, and the gate defers to it.
+    const initialUrlTimeout = setTimeout(() => {
+      if (active) onInitialIntentResolved();
+    }, INITIAL_URL_TIMEOUT_MS);
+
     void Linking.getInitialURL().then((url) => {
       if (!active || handledInitialUrl.current) return;
       handledInitialUrl.current = true;
@@ -86,13 +95,16 @@ function ExternalIntentHandler({ onInitialIntentResolved }: { onInitialIntentRes
     }).catch((error) => {
       console.warn('[external-intent] failed to read initial URL:', error);
     }).finally(() => {
-      // Resolved in the same tick as the cold-start push (if any) so the
-      // onboarding gate sees `/player?external=1` rather than the old route.
+      // Resolved right after the cold-start push (if any). The gate reads the
+      // navigation container (updated synchronously by the push), not only
+      // `pathname`, so it never replaces the just-pushed external player.
+      clearTimeout(initialUrlTimeout);
       if (active) onInitialIntentResolved();
     });
 
     return () => {
       active = false;
+      clearTimeout(initialUrlTimeout);
       subscription.remove();
       navigationSubscription();
     };
@@ -105,12 +117,26 @@ function ExternalIntentHandler({ onInitialIntentResolved }: { onInitialIntentRes
  * Onboarding is held back until the cold-start intent has been checked:
  * otherwise a fresh install opened via "Open with" would be replaced to
  * `/onboarding` before the external player route is pushed.
+ *
+ * Once resolved, the external player is detected from the navigation
+ * container itself as well as from `usePathname()`. The container's state is
+ * updated synchronously by the push, whereas expo-router's `pathname` only
+ * catches up in the container's post-commit `onStateChange` effect, which runs
+ * AFTER this subtree's effects. Relying on `pathname` alone let the batched
+ * "push + resolve" render mount the gate against a stale `/` and replace the
+ * just-pushed player with `/onboarding`.
  */
 function LibraryOnboardingGate({ initialIntentResolved }: { initialIntentResolved: boolean }) {
   const pathname = usePathname();
   const { external } = useGlobalSearchParams<{ external?: string }>();
+  const navigation = useNavigationContainerRef();
+  const isOnExternalPlayer = useCallback(
+    () => isExternalPlayerRoute(navigation.isReady() ? navigation.getCurrentRoute() : undefined),
+    [navigation],
+  );
   if (!initialIntentResolved) return null;
-  return pathname === '/player' && external === '1' ? null : <OnboardingGate />;
+  if (pathname === '/player' && external === '1') return null;
+  return <OnboardingGate shouldDefer={isOnExternalPlayer} />;
 }
 
 /**
@@ -120,12 +146,16 @@ function LibraryOnboardingGate({ initialIntentResolved }: { initialIntentResolve
  * child component. Fonts are no longer a condition here — `RootLayout`
  * already blocks rendering this whole tree until fonts settle (loaded or
  * failed), so by the time this mounts fonts are a non-issue.
+ *
+ * It also waits for the cold-start intent check, because the onboarding gate
+ * does not mount until then; hiding earlier could show a frame of Home before
+ * the replace to `/onboarding`.
  */
-function SplashGate() {
+function SplashGate({ initialIntentResolved }: { initialIntentResolved: boolean }) {
   const { status } = useOnboarding();
   useEffect(() => {
-    if (status !== 'resolving') SplashScreen.hideAsync();
-  }, [status]);
+    if (status !== 'resolving' && initialIntentResolved) SplashScreen.hideAsync();
+  }, [status, initialIntentResolved]);
   return null;
 }
 
@@ -168,7 +198,7 @@ export default function RootLayout() {
               <MediaAccessProvider>
                 <GatedLibraryProvider>
                   <ThemeProvider>
-                    <SplashGate />
+                    <SplashGate initialIntentResolved={initialIntentResolved} />
                     <LibraryOnboardingGate initialIntentResolved={initialIntentResolved} />
                     <ThemedStatusBar />
                     <ThumbnailSweep />
