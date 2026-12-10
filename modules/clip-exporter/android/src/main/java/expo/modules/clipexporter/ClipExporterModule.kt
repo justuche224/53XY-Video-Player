@@ -120,8 +120,6 @@ class ClipExporterModule : Module() {
           muxer.setOrientationHint(resolvedRotation)
         }
 
-        extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-
         muxer.start()
         muxerStarted = true
 
@@ -132,101 +130,128 @@ class ClipExporterModule : Module() {
         var baseTimeUs = -1L
         var lastWrittenUs = 0L
         var wroteSamples = false
+        // First pass anchors on a flagged video sync sample. Some extractor /
+        // container combinations (certain MPEG-TS, odd MKV remuxes) never set
+        // SAMPLE_FLAG_SYNC; nothing is written before the anchor, so the muxer
+        // is still empty and a second pass may anchor on the first video
+        // sample after the keyframe seek instead of failing the export.
+        var requireSyncAnchor = true
+        var sawUnflaggedVideo = false
 
-        while (true) {
-          val trackIndex = extractor.sampleTrackIndex
-          if (trackIndex < 0) break
+        passLoop@ while (true) {
+          extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+          finishedTracks.clear()
+          lastPtsByTrack.clear()
+          baseTimeUs = -1L
+          lastWrittenUs = 0L
+          sawUnflaggedVideo = false
 
-          val muxerTrack = trackIndexMap[trackIndex]
-          if (muxerTrack == null) {
-            extractor.advance()
-            continue
-          }
+          while (true) {
+            val trackIndex = extractor.sampleTrackIndex
+            if (trackIndex < 0) break
 
-          // Once a track has passed endUs, drop all of its later samples (e.g.
-          // B-frames that would otherwise dangle after a skipped P-frame).
-          if (trackIndex in finishedTracks) {
-            extractor.advance()
-            continue
-          }
-
-          val sampleTimeUs = extractor.sampleTime
-          if (sampleTimeUs < 0L) {
-            extractor.advance()
-            continue
-          }
-
-          if (sampleTimeUs > endUs) {
-            finishedTracks.add(trackIndex)
-            if (finishedTracks.size >= trackIndexMap.size || sampleTimeUs > endUs + INTERLEAVE_GRACE_US) {
-              break
-            }
-            extractor.advance()
-            continue
-          }
-
-          val isVideoSample = trackIndex == videoTrackIndex
-          val isSync = (extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0
-
-          if (baseTimeUs < 0L) {
-            // With a video track, anchor the clip to its first sync frame so the
-            // output starts decodable; drop pre-roll audio/non-sync samples.
-            if (hasVideo && !(isVideoSample && isSync)) {
+            val muxerTrack = trackIndexMap[trackIndex]
+            if (muxerTrack == null) {
               extractor.advance()
               continue
             }
-            baseTimeUs = sampleTimeUs
-          }
-          if (sampleTimeUs < baseTimeUs) {
-            extractor.advance()
-            continue
-          }
 
-          // Audio PTS must be monotonic for MediaMuxer; video may legitimately
-          // be out of order in decode order (B-frames).
-          if (!isVideoSample) {
-            val lastAudioPts = lastPtsByTrack[trackIndex]
-            if (lastAudioPts != null && sampleTimeUs < lastAudioPts) {
+            // Once a track has passed endUs, drop all of its later samples (e.g.
+            // B-frames that would otherwise dangle after a skipped P-frame).
+            if (trackIndex in finishedTracks) {
               extractor.advance()
               continue
             }
-          }
 
-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val neededLong = extractor.sampleSize
-            if (neededLong > MAX_BUFFER_SIZE.toLong()) {
-              throw IOException("Sample of $neededLong bytes exceeds clip export buffer limit")
+            val sampleTimeUs = extractor.sampleTime
+            if (sampleTimeUs < 0L) {
+              extractor.advance()
+              continue
             }
-            val needed = neededLong.toInt()
-            if (needed > buffer.capacity()) {
-              val newCapacity = max(needed, buffer.capacity() * 2).coerceAtMost(MAX_BUFFER_SIZE)
-              buffer = ByteBuffer.allocate(newCapacity)
+
+            if (sampleTimeUs > endUs) {
+              finishedTracks.add(trackIndex)
+              if (finishedTracks.size >= trackIndexMap.size || sampleTimeUs > endUs + INTERLEAVE_GRACE_US) {
+                break
+              }
+              extractor.advance()
+              continue
             }
+
+            val isVideoSample = trackIndex == videoTrackIndex
+            var isSync = (extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0
+
+            if (baseTimeUs < 0L) {
+              // With a video track, anchor the clip to its first sync frame so the
+              // output starts decodable; drop pre-roll audio/non-sync samples.
+              if (hasVideo && isVideoSample && !isSync && !requireSyncAnchor) {
+                // Fallback pass: trust the keyframe seek's landing sample.
+                isSync = true
+              }
+              if (hasVideo && !(isVideoSample && isSync)) {
+                if (isVideoSample) sawUnflaggedVideo = true
+                extractor.advance()
+                continue
+              }
+              baseTimeUs = sampleTimeUs
+            }
+            if (sampleTimeUs < baseTimeUs) {
+              extractor.advance()
+              continue
+            }
+
+            // Audio PTS must be monotonic for MediaMuxer; video may legitimately
+            // be out of order in decode order (B-frames).
+            if (!isVideoSample) {
+              val lastAudioPts = lastPtsByTrack[trackIndex]
+              if (lastAudioPts != null && sampleTimeUs < lastAudioPts) {
+                extractor.advance()
+                continue
+              }
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+              val neededLong = extractor.sampleSize
+              if (neededLong > MAX_BUFFER_SIZE.toLong()) {
+                throw IOException("Sample of $neededLong bytes exceeds clip export buffer limit")
+              }
+              val needed = neededLong.toInt()
+              if (needed > buffer.capacity()) {
+                val newCapacity = max(needed, buffer.capacity() * 2).coerceAtMost(MAX_BUFFER_SIZE)
+                buffer = ByteBuffer.allocate(newCapacity)
+              }
+            }
+
+            buffer.clear()
+            val sampleSize = extractor.readSampleData(buffer, 0)
+            if (sampleSize < 0) break
+
+            lastPtsByTrack[trackIndex] = sampleTimeUs
+            val rebasedUs = (sampleTimeUs - baseTimeUs).coerceAtLeast(0L)
+            if (rebasedUs > lastWrittenUs) {
+              lastWrittenUs = rebasedUs
+            }
+
+            var codecFlags = 0
+            if (isSync) {
+              codecFlags = codecFlags or MediaCodec.BUFFER_FLAG_KEY_FRAME
+            }
+
+            bufferInfo.offset = 0
+            bufferInfo.size = sampleSize
+            bufferInfo.presentationTimeUs = rebasedUs
+            bufferInfo.flags = codecFlags
+
+            muxer.writeSampleData(muxerTrack, buffer, bufferInfo)
+            wroteSamples = true
+            extractor.advance()
           }
 
-          buffer.clear()
-          val sampleSize = extractor.readSampleData(buffer, 0)
-          if (sampleSize < 0) break
-
-          lastPtsByTrack[trackIndex] = sampleTimeUs
-          val rebasedUs = (sampleTimeUs - baseTimeUs).coerceAtLeast(0L)
-          if (rebasedUs > lastWrittenUs) {
-            lastWrittenUs = rebasedUs
+          if (!wroteSamples && hasVideo && requireSyncAnchor && sawUnflaggedVideo) {
+            requireSyncAnchor = false
+            continue@passLoop
           }
-
-          var codecFlags = 0
-          if (isSync) {
-            codecFlags = codecFlags or MediaCodec.BUFFER_FLAG_KEY_FRAME
-          }
-
-          bufferInfo.offset = 0
-          bufferInfo.size = sampleSize
-          bufferInfo.presentationTimeUs = rebasedUs
-          bufferInfo.flags = codecFlags
-
-          muxer.writeSampleData(muxerTrack, buffer, bufferInfo)
-          wroteSamples = true
-          extractor.advance()
+          break@passLoop
         }
 
         if (!wroteSamples) {
