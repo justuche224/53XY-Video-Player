@@ -17,23 +17,45 @@ const FOLDER_MODES: { value: FolderFilterMode; label: string }[] = [
   { value: 'include', label: 'Only show selected' },
 ];
 
+function basename(path: string): string {
+  const trimmed = path.replace(/\/+$/, '');
+  const lastSlash = trimmed.lastIndexOf('/');
+  return (lastSlash >= 0 ? trimmed.slice(lastSlash + 1) : trimmed) || 'Unknown';
+}
+
 export default function HiddenFoldersScreen() {
   const router = useRouter();
   const { colors, radius, spacing } = useTheme();
   const { filter, setFolderMode, toggleFolder } = useFilterSettings();
   const { videos: allVideos } = useLibraryData();
-  const folderEntries = useMemo<FolderEntry[]>(
-    () =>
-      groupByFolder(allVideos, new Map())
-        .map((g) => ({ path: g.key, name: g.title, count: g.count }))
-        .sort((a, b) => a.name.localeCompare(b.name)),
-    [allVideos],
-  );
+  const folderEntries = useMemo<FolderEntry[]>(() => {
+    const entries: FolderEntry[] = groupByFolder(allVideos, new Map()).map((g) => ({
+      path: g.key,
+      name: g.title,
+      count: g.count,
+    }));
+    // Selected folders that no longer hold any library video (renamed, emptied,
+    // on an unmounted SD card) would otherwise be invisible — and in "Only show
+    // selected" mode silently keep the library filtered with no way to undo.
+    const known = new Set(entries.map((e) => e.path));
+    for (const path of filter.ignoredFolders) {
+      if (known.has(path)) continue;
+      known.add(path);
+      entries.push({ path, name: basename(path), count: 0 });
+    }
+    return entries.sort((a, b) => a.name.localeCompare(b.name));
+  }, [allVideos, filter.ignoredFolders]);
 
   const mode = filter.folderMode ?? 'exclude';
   const selectedFolders = new Set(filter.ignoredFolders);
   // The list switches off paths in ignoredFolders. Here an on switch means selected.
   const unselectedPaths = folderEntries.filter(({ path }) => !selectedFolders.has(path)).map(({ path }) => path);
+
+  // toggleFolder reads the provider's synchronous filter ref, so toggling each
+  // selected path in turn removes them all.
+  const clearSelection = () => {
+    for (const path of [...filter.ignoredFolders]) toggleFolder(path);
+  };
 
   return (
     <Screen style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.lg }}>
@@ -71,6 +93,20 @@ export default function HiddenFoldersScreen() {
             );
           })}
         </View>
+        {filter.ignoredFolders.length > 0 && (
+          <View style={{ alignItems: 'flex-end', marginBottom: spacing.sm }}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={clearSelection}
+              hitSlop={8}
+              style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm }}
+            >
+              <AppText variant="label" color={colors.primary}>
+                Clear selection
+              </AppText>
+            </Pressable>
+          </View>
+        )}
         <FolderIgnoreList folders={folderEntries} ignoredFolders={unselectedPaths} onToggle={toggleFolder} />
       </ScrollView>
     </Screen>

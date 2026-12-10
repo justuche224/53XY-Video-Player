@@ -21,7 +21,12 @@ import { getProgressMap, setVideosPlayedState, type ProgressMap } from '@/db/pro
 import { setManualGroup } from '@/db/manual-groups-repo';
 import { resolveLastPlayed } from '@/player/resume-last';
 import { stashQueue } from '@/player/queue-store';
-import { buildSeasonRows, type Season, type SeasonRow } from '@/library/group-seasons';
+import {
+  buildSeasonRows,
+  type Season,
+  type SeasonHeaderRow,
+  type SeasonRow,
+} from '@/library/group-seasons';
 import { useGroups } from '@/library/use-groups';
 import { useLibraryData } from '@/library/library-provider';
 import { deleteVideos, shareVideos } from '@/library/media-actions';
@@ -57,31 +62,63 @@ export default function GroupDetailScreen() {
     setCollapsedSeasons(new Set());
   }, [key, mode]);
 
-  const toggleSeason = (season: Season) => {
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const toggleSeason = useCallback((row: SeasonHeaderRow) => {
+    const { season } = row;
     setCollapsedSeasons((previous) => {
-      const next = new Set(previous);
+      const next = new Set<Season>(previous);
       if (next.has(season)) next.delete(season);
       else next.add(season);
       return next;
     });
-  };
-
-  const updateWatchState = async (ids: string[], markPlayed: boolean) => {
-    if (watchUpdateInFlight.current) return false;
-    watchUpdateInFlight.current = true;
-    setUpdatingWatchState(true);
-    try {
-      await setVideosPlayedState(db, ids, markPlayed, Date.now());
-      setProgress(await getProgressMap(db));
-      return true;
-    } catch {
-      Alert.alert('Error', 'Could not update watched status.');
-      return false;
-    } finally {
-      watchUpdateInFlight.current = false;
-      setUpdatingWatchState(false);
+    // Collapsing hides the season's episodes; keeping them selected would let
+    // bulk actions hit rows the user can no longer see.
+    if (!row.collapsed) {
+      const hidden = new Set(row.items.map((video) => video.id));
+      setSelectedIds((current) => {
+        if (![...current].some((id) => hidden.has(id))) return current;
+        return new Set([...current].filter((id) => !hidden.has(id)));
+      });
     }
-  };
+  }, []);
+
+  const updateWatchState = useCallback(
+    async (ids: string[], markPlayed: boolean) => {
+      if (watchUpdateInFlight.current) return false;
+      watchUpdateInFlight.current = true;
+      setUpdatingWatchState(true);
+      try {
+        await setVideosPlayedState(db, ids, markPlayed, Date.now());
+        const map = await getProgressMap(db);
+        if (isMountedRef.current) setProgress(map);
+        // Watch state changes what the hero's Continue target resolves to.
+        if (group) {
+          try {
+            const rows = await getHistory(db);
+            const byId = new Map(group.items.map((v) => [v.id, v]));
+            if (isMountedRef.current) setResume(resolveLastPlayed(rows, byId));
+          } catch (e) {
+            console.warn('[group] failed to refresh resume target:', e);
+          }
+        }
+        return true;
+      } catch {
+        if (isMountedRef.current) Alert.alert('Error', 'Could not update watched status.');
+        return false;
+      } finally {
+        watchUpdateInFlight.current = false;
+        if (isMountedRef.current) setUpdatingWatchState(false);
+      }
+    },
+    [db, group],
+  );
 
   // Clear selection on back press
   useEffect(() => {
@@ -135,7 +172,11 @@ export default function GroupDetailScreen() {
   // after the last one. A single episode keeps group continuation, so the
   // familiar long-press → Play still autoplays through the rest of the show.
   const handlePlay = useCallback(() => {
-    const selected = group?.items.filter((v) => selectedIds.has(v.id)) ?? [];
+    // Visual order: in folder mode seasonRows regroups items by season, which
+    // can differ from group.items' filename order.
+    const selected = seasonRows.flatMap((row) =>
+      row.kind === 'episode' && selectedIds.has(row.video.id) ? [row.video] : [],
+    );
     const first = selected[0];
     if (!first) return;
     if (selected.length === 1) {
@@ -155,9 +196,83 @@ export default function GroupDetailScreen() {
       });
     }
     setSelectedIds(new Set());
-  }, [group, selectedIds, openVideo, router, key, mode]);
+  }, [seasonRows, selectedIds, openVideo, router, key, mode]);
 
   const watchToggle = resolveWatchToggle(Array.from(selectedIds), progress);
+
+  const listExtraData = useMemo(
+    () => ({ selectedIds, progress, updatingWatchState }),
+    [selectedIds, progress, updatingWatchState],
+  );
+
+  const renderItem = useCallback(
+    ({ item: row }: { item: SeasonRow }) => {
+      if (row.kind === 'header') {
+        return (
+          <View style={[styles.seasonHeader, { gap: spacing.sm, paddingVertical: spacing.sm }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: !row.collapsed }}
+              onPress={() => toggleSeason(row)}
+              style={[styles.seasonDisclosure, { gap: spacing.sm }]}
+            >
+              <Ionicons
+                name={row.collapsed ? 'chevron-forward' : 'chevron-down'}
+                size={18}
+                color={colors.onSurfaceVariant}
+              />
+              <View style={styles.seasonLabel}>
+                <AppText variant="title">{row.label}</AppText>
+                <AppText variant="meta" color={colors.onSurfaceVariant}>
+                  {row.watchedCount} / {row.totalCount} watched
+                </AppText>
+              </View>
+            </Pressable>
+            <IconButton
+              name={row.allWatched ? 'checkmark-done-circle' : 'checkmark-done-circle-outline'}
+              accessibilityLabel={`Mark ${row.label} ${row.allWatched ? 'unwatched' : 'watched'}`}
+              disabled={updatingWatchState}
+              onPress={() => void updateWatchState(row.items.map((video) => video.id), !row.allWatched)}
+            />
+          </View>
+        );
+      }
+
+      const item = row.video;
+      const isSelectionMode = selectedIds.size > 0;
+      const selected = selectedIds.has(item.id);
+
+      const handlePress = () => {
+        if (isSelectionMode) {
+          const next = new Set(selectedIds);
+          if (next.has(item.id)) next.delete(item.id);
+          else next.add(item.id);
+          setSelectedIds(next);
+        } else {
+          openVideo(item);
+        }
+      };
+
+      const handleLongPress = () => {
+        const next = new Set(selectedIds);
+        if (next.has(item.id)) next.delete(item.id);
+        else next.add(item.id);
+        setSelectedIds(next);
+      };
+
+      return (
+        <EpisodeRow
+          video={item}
+          percent={progress.get(item.id)?.percent ?? 0}
+          watched={progress.get(item.id)?.completed ?? false}
+          onPress={handlePress}
+          onLongPress={handleLongPress}
+          selected={selected}
+        />
+      );
+    },
+    [colors, spacing, updatingWatchState, toggleSeason, updateWatchState, selectedIds, progress, openVideo],
+  );
 
   return (
     <Screen edges={['left', 'right']}>
@@ -165,72 +280,8 @@ export default function GroupDetailScreen() {
         data={seasonRows}
         keyExtractor={(row) => row.key}
         getItemType={(r) => r.kind}
-        extraData={{ selectedIds, progress, updatingWatchState }}
-        renderItem={({ item: row }) => {
-          if (row.kind === 'header') {
-            return (
-              <View style={[styles.seasonHeader, { gap: spacing.sm, paddingVertical: spacing.sm }]}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: !row.collapsed }}
-                  onPress={() => toggleSeason(row.season)}
-                  style={[styles.seasonDisclosure, { gap: spacing.sm }]}
-                >
-                  <Ionicons
-                    name={row.collapsed ? 'chevron-forward' : 'chevron-down'}
-                    size={18}
-                    color={colors.onSurfaceVariant}
-                  />
-                  <View style={styles.seasonLabel}>
-                    <AppText variant="title">{row.label}</AppText>
-                    <AppText variant="meta" color={colors.onSurfaceVariant}>
-                      {row.watchedCount} / {row.totalCount} watched
-                    </AppText>
-                  </View>
-                </Pressable>
-                <IconButton
-                  name={row.allWatched ? 'checkmark-done-circle' : 'checkmark-done-circle-outline'}
-                  accessibilityLabel={`Mark ${row.label} ${row.allWatched ? 'unwatched' : 'watched'}`}
-                  disabled={updatingWatchState}
-                  onPress={() => void updateWatchState(row.items.map((video) => video.id), !row.allWatched)}
-                />
-              </View>
-            );
-          }
-
-          const item = row.video;
-          const isSelectionMode = selectedIds.size > 0;
-          const selected = selectedIds.has(item.id);
-
-          const handlePress = () => {
-            if (isSelectionMode) {
-              const next = new Set(selectedIds);
-              if (next.has(item.id)) next.delete(item.id);
-              else next.add(item.id);
-              setSelectedIds(next);
-            } else {
-              openVideo(item);
-            }
-          };
-
-          const handleLongPress = () => {
-            const next = new Set(selectedIds);
-            if (next.has(item.id)) next.delete(item.id);
-            else next.add(item.id);
-            setSelectedIds(next);
-          };
-
-          return (
-            <EpisodeRow
-              video={item}
-              percent={progress.get(item.id)?.percent ?? 0}
-              watched={progress.get(item.id)?.completed ?? false}
-              onPress={handlePress}
-              onLongPress={handleLongPress}
-              selected={selected}
-            />
-          );
-        }}
+        extraData={listExtraData}
+        renderItem={renderItem}
         ListHeaderComponent={
           group ? (
             <View style={[styles.bleed, { marginHorizontal: -spacing.lg, marginBottom: spacing.md }]}>

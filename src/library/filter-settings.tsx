@@ -1,5 +1,14 @@
 import { useSQLiteContext } from 'expo-sqlite';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 
 import { getSetting, setSetting } from '@/db/settings-repo';
 import { EMPTY_FILTER, type FolderFilterMode, type LibraryFilter } from './filter-videos';
@@ -44,10 +53,24 @@ function parseStringArray(raw: string | null): string[] {
 export function FilterSettingsProvider({ children }: { children: ReactNode }) {
   const db = useSQLiteContext();
   const [filter, setFilter] = useState<LibraryFilter>(EMPTY_FILTER);
+  // Synchronous mirror of `filter`, so back-to-back edits in the same tick
+  // compute `next` from the latest value and persistence can run outside the
+  // (possibly double-invoked) state updater.
+  const filterRef = useRef<LibraryFilter>(EMPTY_FILTER);
+  // Bumped on every user edit; the mount-time load only applies if no edit
+  // happened while it was in flight, so a slow read can't clobber a change.
+  const editVersionRef = useRef(0);
+
+  const commit = useCallback((next: LibraryFilter) => {
+    filterRef.current = next;
+    editVersionRef.current += 1;
+    setFilter(next);
+  }, []);
 
   // Load all persisted filter settings once on mount.
   useEffect(() => {
     let cancelled = false;
+    const loadVersion = editVersionRef.current;
     Promise.all([
       getSetting(db, MIN_KEY),
       getSetting(db, MAX_KEY),
@@ -56,14 +79,16 @@ export function FilterSettingsProvider({ children }: { children: ReactNode }) {
       getSetting(db, FOLDER_MODE_KEY),
     ])
       .then(([min, max, names, folders, folderMode]) => {
-        if (!cancelled)
-          setFilter({
-            minDurationMs: parseMs(min),
-            maxDurationMs: parseMs(max),
-            namePatterns: parseStringArray(names),
-            ignoredFolders: parseStringArray(folders),
-            folderMode: folderMode === 'include' ? 'include' : 'exclude',
-          });
+        if (cancelled || editVersionRef.current !== loadVersion) return;
+        const loaded: LibraryFilter = {
+          minDurationMs: parseMs(min),
+          maxDurationMs: parseMs(max),
+          namePatterns: parseStringArray(names),
+          ignoredFolders: parseStringArray(folders),
+          folderMode: folderMode === 'include' ? 'include' : 'exclude',
+        };
+        filterRef.current = loaded;
+        setFilter(loaded);
       })
       .catch(() => {
         // Leave EMPTY_FILTER on read failure — a broken setting must not blank the library.
@@ -74,80 +99,87 @@ export function FilterSettingsProvider({ children }: { children: ReactNode }) {
   }, [db]);
 
   const persistMs = useCallback(
-    (key: string, ms: number | null) => void setSetting(db, key, ms == null ? '' : String(ms)),
+    (key: string, ms: number | null) => {
+      setSetting(db, key, ms == null ? '' : String(ms)).catch((e) =>
+        console.warn('[filter-settings] persist failed:', e),
+      );
+    },
     [db],
   );
   const persistArr = useCallback(
-    (key: string, arr: string[]) => void setSetting(db, key, JSON.stringify(arr)),
+    (key: string, arr: string[]) => {
+      setSetting(db, key, JSON.stringify(arr)).catch((e) =>
+        console.warn('[filter-settings] persist failed:', e),
+      );
+    },
     [db],
   );
 
   const setMin = useCallback(
     (ms: number | null) => {
-      setFilter((f) => ({ ...f, minDurationMs: ms }));
+      commit({ ...filterRef.current, minDurationMs: ms });
       persistMs(MIN_KEY, ms);
     },
-    [persistMs],
+    [commit, persistMs],
   );
   const setMax = useCallback(
     (ms: number | null) => {
-      setFilter((f) => ({ ...f, maxDurationMs: ms }));
+      commit({ ...filterRef.current, maxDurationMs: ms });
       persistMs(MAX_KEY, ms);
     },
-    [persistMs],
+    [commit, persistMs],
   );
   const applyPreset = useCallback(
     (minDurationMs: number | null, maxDurationMs: number | null) => {
-      setFilter((f) => ({ ...f, minDurationMs, maxDurationMs }));
-      void db.runAsync(
+      commit({ ...filterRef.current, minDurationMs, maxDurationMs });
+      db.runAsync(
         'INSERT INTO settings (key, value) VALUES (?, ?), (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
         [MIN_KEY, minDurationMs == null ? '' : String(minDurationMs),
           MAX_KEY, maxDurationMs == null ? '' : String(maxDurationMs)],
-      );
+      ).catch((e) => console.warn('[filter-settings] persist failed:', e));
     },
-    [db],
+    [commit, db],
   );
   const setFolderMode = useCallback(
     (folderMode: FolderFilterMode) => {
-      setFilter((f) => ({ ...f, folderMode }));
-      void setSetting(db, FOLDER_MODE_KEY, folderMode);
+      commit({ ...filterRef.current, folderMode });
+      setSetting(db, FOLDER_MODE_KEY, folderMode).catch((e) =>
+        console.warn('[filter-settings] persist failed:', e),
+      );
     },
-    [db],
+    [commit, db],
   );
   const addNamePattern = useCallback(
     (pattern: string) => {
       const p = pattern.trim();
       if (p === '') return;
-      setFilter((f) => {
-        if (f.namePatterns.includes(p)) return f;
-        const next = [...f.namePatterns, p];
-        persistArr(NAME_KEY, next);
-        return { ...f, namePatterns: next };
-      });
+      const f = filterRef.current;
+      if (f.namePatterns.includes(p)) return;
+      const next = [...f.namePatterns, p];
+      commit({ ...f, namePatterns: next });
+      persistArr(NAME_KEY, next);
     },
-    [persistArr],
+    [commit, persistArr],
   );
   const removeNamePattern = useCallback(
     (pattern: string) => {
-      setFilter((f) => {
-        const next = f.namePatterns.filter((x) => x !== pattern);
-        persistArr(NAME_KEY, next);
-        return { ...f, namePatterns: next };
-      });
+      const f = filterRef.current;
+      const next = f.namePatterns.filter((x) => x !== pattern);
+      commit({ ...f, namePatterns: next });
+      persistArr(NAME_KEY, next);
     },
-    [persistArr],
+    [commit, persistArr],
   );
   const toggleFolder = useCallback(
     (path: string) => {
-      setFilter((f) => {
-        const next = f.ignoredFolders.includes(path)
-          ? f.ignoredFolders.filter((x) => x !== path)
-          : [...f.ignoredFolders, path];
-        persistArr(FOLDERS_KEY, next);
-        return { ...f, ignoredFolders: next };
-      });
+      const f = filterRef.current;
+      const next = f.ignoredFolders.includes(path)
+        ? f.ignoredFolders.filter((x) => x !== path)
+        : [...f.ignoredFolders, path];
+      commit({ ...f, ignoredFolders: next });
+      persistArr(FOLDERS_KEY, next);
     },
-    [persistArr],
+    [commit, persistArr],
   );
 
   const value = useMemo(

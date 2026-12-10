@@ -3,7 +3,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, Pressable, RefreshControl, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { Alert, BackHandler, Pressable, RefreshControl, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -213,7 +213,19 @@ export default function LibraryScreen() {
     }, [db, status, libraryVideos]),
   );
 
-  const onMode = useCallback((v: Mode) => { setMode(v); setSetting(db, 'mode', v); }, [db]);
+  // Group keys differ between name and folder mode, so a selection made in one
+  // mode would point at unrelated (or no) groups in the other.
+  const onMode = useCallback((v: Mode) => {
+    setMode(v);
+    setSelectedKeys(new Set());
+    setSetting(db, 'mode', v);
+  }, [db]);
+
+  // A new search hides groups; acting on selections the user can no longer
+  // see would be surprising, so start fresh.
+  useEffect(() => {
+    setSelectedKeys(new Set());
+  }, [query]);
   const onLayout = useCallback((v: Layout) => { setLayout(v); setSetting(db, 'layout', v); }, [db]);
 
   const onSort = useCallback(
@@ -422,8 +434,8 @@ export default function LibraryScreen() {
   );
 
   const selectedGroups = useMemo(
-    () => groups.filter((g) => selectedKeys.has(g.key)),
-    [groups, selectedKeys]
+    () => visible.filter((g) => selectedKeys.has(g.key)),
+    [visible, selectedKeys]
   );
   const selectedVideoIds = useMemo(
     () => selectedGroups.flatMap((g) => g.items.map((i) => i.id)),
@@ -473,19 +485,46 @@ export default function LibraryScreen() {
     setSelectedKeys(new Set());
   }, [visible, selectedKeys, videos, openVideo, mode, router]);
 
+  const toggleWatchedInFlightRef = useRef(false);
   const handleToggleWatched = useCallback(async () => {
+    if (toggleWatchedInFlightRef.current) return;
+    toggleWatchedInFlightRef.current = true;
     const ids = selectedVideoIds;
-    await setVideosPlayedState(db, ids, watchToggle.markPlayed, Date.now());
-    setSelectedKeys(new Set());
-    setProgress((prev) => {
-      const next = new Map(prev);
-      for (const id of ids) {
-        if (watchToggle.markPlayed) next.set(id, { percent: 1, positionMs: 0, completed: true });
-        else next.delete(id);
-      }
-      return next;
-    });
-  }, [selectedVideoIds, watchToggle, db]);
+    const markPlayed = watchToggle.markPlayed;
+    try {
+      await setVideosPlayedState(db, ids, markPlayed, Date.now());
+      setSelectedKeys(new Set());
+      setProgress((prev) => {
+        const next = new Map(prev);
+        for (const id of ids) {
+          if (markPlayed) next.set(id, { percent: 1, positionMs: 0, completed: true });
+          else next.delete(id);
+        }
+        return next;
+      });
+    } catch (e) {
+      console.warn('[library] failed to update watch state:', e);
+      Alert.alert('Could not update', 'Something went wrong updating the watched state. Please try again.');
+      toggleWatchedInFlightRef.current = false;
+      return;
+    }
+    // Marking played/unplayed changes what "Continue watching" resolves to.
+    // The write already succeeded, so a failed refresh is only logged.
+    try {
+      const rows = await getHistory(db);
+      const byId = new Map(libraryVideos.map((v) => [v.id, v]));
+      setResumeTarget(resolveLastPlayed(rows, byId));
+    } catch (e) {
+      console.warn('[library] failed to refresh resume target:', e);
+    } finally {
+      toggleWatchedInFlightRef.current = false;
+    }
+  }, [selectedVideoIds, watchToggle, db, libraryVideos]);
+
+  const listExtraData = useMemo(
+    () => ({ selectedKeys, progress, layout }),
+    [selectedKeys, progress, layout],
+  );
 
   return (
     <Screen edges={['left', 'right']}>
@@ -499,7 +538,7 @@ export default function LibraryScreen() {
         keyExtractor={(g) => g.key}
         numColumns={layout === 'grid' ? 2 : 1}
         renderItem={renderItem}
-        extraData={{ selectedKeys, progress, layout }}
+        extraData={listExtraData}
         onScroll={onScroll}
         scrollEventThrottle={32}
         refreshControl={
