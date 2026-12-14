@@ -20,6 +20,7 @@ import { Screen } from '@/components/screen';
 import { SortSheet } from '@/components/sort-sheet';
 import { AddToPlaylistSheet } from '@/components/add-to-playlist-sheet';
 import { EditGroupSheet } from '@/components/edit-group-sheet';
+import { UpNextShelf } from '@/components/up-next-shelf';
 import { getProgressMap, type ProgressMap } from '@/db/progress-repo';
 import { getSetting, setSetting } from '@/db/settings-repo';
 import { getHistory } from '@/db/history-repo';
@@ -37,6 +38,8 @@ import { TAB_BAR_CLEARANCE } from '@/components/tab-bar';
 import { filterGroups, filterGroupsByWatchState, type WatchFilter } from '@/library/filter-groups';
 import { sortGroups, SORT_KEYS, type SortDir, type SortKey } from '@/library/sort-groups';
 import { useLibrary } from '@/library/use-library';
+import { useGroups } from '@/library/use-groups';
+import { buildUpNext, type UpNextItem } from '@/library/up-next';
 import { deleteVideos, shareVideos } from '@/library/media-actions';
 import { resolveWatchToggle } from '@/library/watch-toggle';
 import { groupWatched } from '@/library/watch-state';
@@ -90,6 +93,7 @@ export default function LibraryScreen() {
   const [sortOpen, setSortOpen] = useState(false);
   const [progress, setProgress] = useState<ProgressMap>(new Map());
   const { status, refreshing, groups } = useLibrary(mode);
+  const { groups: nameGroups } = useGroups('name');
   const { videos, reload } = useLibraryData();
   const libraryVideos = useMemo(() => groups.flatMap((group) => group.items), [groups]);
   const { requestVideoAccess } = useMediaAccess();
@@ -278,6 +282,18 @@ export default function LibraryScreen() {
     [heroVideo, groupOf],
   );
 
+  const excludeGroupKey = useMemo(
+    () =>
+      heroKind === 'continue' && heroVideo
+        ? nameGroups.find((group) => group.items.some((item) => item.id === heroVideo.id))?.key ?? null
+        : null,
+    [nameGroups, heroKind, heroVideo],
+  );
+  const upNext = useMemo(
+    () => buildUpNext(nameGroups, progress, Date.now(), { excludeGroupKey }),
+    [nameGroups, progress, excludeGroupKey],
+  );
+
   const openVideo = useCallback(
     (video: LibraryVideo) => {
       const group = groupOf(video);
@@ -288,6 +304,16 @@ export default function LibraryScreen() {
       router.push({ pathname: '/player', params });
     },
     [groupOf, mode, router],
+  );
+
+  const openUpNext = useCallback(
+    ({ video, group }: UpNextItem) => {
+      router.push({
+        pathname: '/player',
+        params: { videoId: video.id, uri: video.uri, title: video.filename, groupKey: group.key, mode: 'name' },
+      });
+    },
+    [router],
   );
 
   const openGroup = useCallback((group: Group) => {
@@ -387,6 +413,11 @@ export default function LibraryScreen() {
           />
         )}
       </View>
+      {status === 'ready' && query.trim() === '' && upNext.length > 0 ? (
+        <View style={{ marginHorizontal: -gutter }}>
+          <UpNextShelf items={upNext} onPlay={openUpNext} />
+        </View>
+      ) : null}
       {status === 'ready' && groups.length > 0 ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginVertical: spacing.md }}>
           {WATCH_FILTERS.map(({ value, label }) => {
