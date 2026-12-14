@@ -928,8 +928,12 @@ export default function PlayerScreen() {
       const source = countdownSourceRef.current;
       countdownSourceRef.current = null;
       setAutoplayCountdown(null);
+      // Re-check everything that can change inside the last second, before the
+      // next timeUpdate would have cleared the countdown.
       const canSkipCredits = AppState.currentState === 'active' &&
-        sleepTimerRef.current?.kind !== 'endOfVideo';
+        sleepTimerRef.current?.kind !== 'endOfVideo' &&
+        playingRef.current &&
+        !anySheetOpenRef.current;
       if (target && (source === 'end' || (source === 'credits' && canSkipCredits))) {
         handleNavigateTo(target, { markCurrentPlayed: source === 'credits' });
       }
