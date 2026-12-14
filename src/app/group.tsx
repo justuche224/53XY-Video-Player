@@ -31,6 +31,7 @@ import {
   type SeasonRow,
 } from '@/library/group-seasons';
 import { useGroups } from '@/library/use-groups';
+import { newEpisodeIds } from '@/library/up-next';
 import { useLibraryData } from '@/library/library-provider';
 import { deleteVideos, shareVideos } from '@/library/media-actions';
 import { resolveWatchToggle } from '@/library/watch-toggle';
@@ -44,6 +45,7 @@ export default function GroupDetailScreen() {
   const insets = useSafeAreaInsets();
   const { key, mode } = useLocalSearchParams<{ key: string; mode: 'name' | 'folder' }>();
   const { groups, loading } = useGroups(mode === 'folder' ? 'folder' : 'name');
+  const { groups: nameGroups } = useGroups('name');
   const { reload } = useLibraryData();
   const { skipIntroSec } = usePlayerPrefs();
   const [progress, setProgress] = useState<ProgressMap>(new Map());
@@ -60,6 +62,10 @@ export default function GroupDetailScreen() {
   const group = useMemo(() => groups.find((g) => g.key === key), [groups, key]);
   const show = group?.kind === 'name' && group.items.length >= 2 ? group : null;
   const showPrefs = useShowPrefs(showSheetVisible ? show?.key ?? null : null);
+  const newIds = useMemo(
+    () => newEpisodeIds(nameGroups, progress, Date.now()),
+    [nameGroups, progress],
+  );
   const seasonRows = useMemo(
     () => buildSeasonRows(group?.items ?? [], progress, collapsedSeasons),
     [group?.items, progress, collapsedSeasons],
@@ -208,8 +214,8 @@ export default function GroupDetailScreen() {
   const watchToggle = resolveWatchToggle(Array.from(selectedIds), progress);
 
   const listExtraData = useMemo(
-    () => ({ selectedIds, progress, updatingWatchState }),
-    [selectedIds, progress, updatingWatchState],
+    () => ({ selectedIds, progress, updatingWatchState, newIds }),
+    [selectedIds, progress, updatingWatchState, newIds],
   );
 
   const renderItem = useCallback(
@@ -270,6 +276,7 @@ export default function GroupDetailScreen() {
       return (
         <EpisodeRow
           video={item}
+          isNew={newIds.has(item.id)}
           percent={progress.get(item.id)?.percent ?? 0}
           watched={progress.get(item.id)?.completed ?? false}
           onPress={handlePress}
@@ -278,7 +285,7 @@ export default function GroupDetailScreen() {
         />
       );
     },
-    [colors, spacing, updatingWatchState, toggleSeason, updateWatchState, selectedIds, progress, openVideo],
+    [colors, spacing, updatingWatchState, toggleSeason, updateWatchState, selectedIds, progress, newIds, openVideo],
   );
 
   return (

@@ -28,6 +28,7 @@ export function MediaCard({
   onLongPress,
   selected = false,
   watched = false,
+  badge,
 }: {
   thumbnail: ReactNode;
   title: string;
@@ -38,6 +39,7 @@ export function MediaCard({
   onLongPress?: () => void;
   selected?: boolean;
   watched?: boolean;
+  badge?: string;
 }) {
   const { colors, spacing, radius, elevation, shadow } = useTheme();
   return (
@@ -76,7 +78,24 @@ export function MediaCard({
           ]}
         />
         <DurationBadge ms={durationMs} />
-        {watched ? <WatchedBadge /> : null}
+        {watched ? (
+          <WatchedBadge />
+        ) : badge ? (
+          <View
+            style={[
+              styles.badge,
+              {
+                top: spacing.sm,
+                left: spacing.sm,
+                paddingHorizontal: spacing.sm,
+                backgroundColor: colors.primaryContainer,
+              },
+            ]}>
+            <AppText variant="label" color={colors.onPrimaryContainer}>
+              {badge}
+            </AppText>
+          </View>
+        ) : null}
         {/* The bar's job is "you're partway in" — once watched it would just
             sit full under the check, saying the same thing twice. */}
         {percent > 0 && !watched ? (
@@ -107,6 +126,7 @@ export function MediaCard({
 const styles = StyleSheet.create({
   poster: { width: '100%', aspectRatio: 16 / 10, overflow: 'hidden' },
   posterScrim: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '45%' },
+  badge: { position: 'absolute', borderRadius: RADIUS.pill },
   progress: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   selectedOverlay: {
     ...StyleSheet.absoluteFill,

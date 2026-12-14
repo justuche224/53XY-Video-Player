@@ -12,6 +12,7 @@ export const GroupCard = memo(function GroupCard({
   onLongPress,
   selected,
   watched,
+  newCount = 0,
 }: {
   group: Group;
   percent: number;
@@ -19,6 +20,7 @@ export const GroupCard = memo(function GroupCard({
   onLongPress?: () => void;
   selected?: boolean;
   watched?: boolean;
+  newCount?: number;
 }) {
   const totalMs = group.items.reduce((acc, v) => acc + (v.durationMs ?? 0), 0);
   return (
@@ -32,6 +34,7 @@ export const GroupCard = memo(function GroupCard({
       onLongPress={onLongPress}
       selected={selected}
       watched={watched}
+      badge={newCount > 0 ? `${newCount} new` : undefined}
     />
   );
 });

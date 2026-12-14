@@ -32,6 +32,7 @@ export function MediaRow({
   onLongPress,
   selected = false,
   watched = false,
+  badge,
 }: {
   thumbnail: ReactNode;
   title: string;
@@ -45,6 +46,7 @@ export function MediaRow({
   onLongPress?: () => void;
   selected?: boolean;
   watched?: boolean;
+  badge?: string;
 }) {
   const { colors, spacing, radius, elevation } = useTheme();
   return (
@@ -99,10 +101,26 @@ export function MediaRow({
         ) : null}
       </View>
       <View style={styles.body}>
-        {overline ? (
-          <AppText variant="episode" color={colors.primary}>
-            {overline}
-          </AppText>
+        {overline || badge ? (
+          <View style={[styles.overline, { gap: spacing.xs }]}>
+            {overline ? (
+              <AppText variant="episode" color={colors.primary}>
+                {overline}
+              </AppText>
+            ) : null}
+            {badge ? (
+              <View
+                style={{
+                  borderRadius: RADIUS.pill,
+                  paddingHorizontal: spacing.sm,
+                  backgroundColor: colors.primaryContainer,
+                }}>
+                <AppText variant="label" color={colors.onPrimaryContainer}>
+                  {badge}
+                </AppText>
+              </View>
+            ) : null}
+          </View>
         ) : null}
         <AppText variant="title" numberOfLines={titleLines}>
           {title}
@@ -125,6 +143,7 @@ const styles = StyleSheet.create({
   thumbScrim: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '55%' },
   progress: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   body: { flex: 1, gap: 2 },
+  overline: { flexDirection: 'row', alignItems: 'center' },
   selectedOverlay: {
     ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.4)',

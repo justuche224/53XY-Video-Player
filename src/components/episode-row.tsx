@@ -13,6 +13,7 @@ export function EpisodeRow({
   onLongPress,
   selected,
   watched,
+  isNew,
 }: {
   video: LibraryVideo;
   percent: number;
@@ -20,6 +21,7 @@ export function EpisodeRow({
   onLongPress?: () => void;
   selected?: boolean;
   watched?: boolean;
+  isNew?: boolean;
 }) {
   const { season, episode } = parseEpisode(video.filename);
   const label = formatEpisodeLabel(season, episode);
@@ -34,6 +36,7 @@ export function EpisodeRow({
       onLongPress={onLongPress}
       selected={selected}
       watched={watched}
+      badge={isNew ? 'NEW' : undefined}
     />
   );
 }

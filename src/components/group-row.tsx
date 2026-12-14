@@ -14,6 +14,7 @@ export const GroupRow = memo(function GroupRow({
   onLongPress,
   selected,
   watched,
+  newCount = 0,
 }: {
   group: Group;
   percent: number;
@@ -21,6 +22,7 @@ export const GroupRow = memo(function GroupRow({
   onLongPress?: () => void;
   selected?: boolean;
   watched?: boolean;
+  newCount?: number;
 }) {
   const { colors, icon } = useTheme();
   const totalMs = group.items.reduce((acc, v) => acc + (v.durationMs ?? 0), 0);
@@ -36,6 +38,7 @@ export const GroupRow = memo(function GroupRow({
       onLongPress={onLongPress}
       selected={selected}
       watched={watched}
+      badge={newCount > 0 ? `${newCount} new` : undefined}
       trailing={selected ? undefined : <Ionicons name="chevron-forward" size={icon.md} color={colors.onSurfaceVariant ?? colors.onSurface} />}
     />
   );

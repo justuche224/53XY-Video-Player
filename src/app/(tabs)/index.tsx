@@ -39,7 +39,7 @@ import { filterGroups, filterGroupsByWatchState, type WatchFilter } from '@/libr
 import { sortGroups, SORT_KEYS, type SortDir, type SortKey } from '@/library/sort-groups';
 import { useLibrary } from '@/library/use-library';
 import { useGroups } from '@/library/use-groups';
-import { buildUpNext, type UpNextItem } from '@/library/up-next';
+import { buildUpNext, newEpisodeIds, type UpNextItem } from '@/library/up-next';
 import { deleteVideos, shareVideos } from '@/library/media-actions';
 import { resolveWatchToggle } from '@/library/watch-toggle';
 import { groupWatched } from '@/library/watch-state';
@@ -289,6 +289,10 @@ export default function LibraryScreen() {
         : null,
     [nameGroups, heroKind, heroVideo],
   );
+  const newIds = useMemo(
+    () => newEpisodeIds(nameGroups, progress, Date.now()),
+    [nameGroups, progress],
+  );
   const upNext = useMemo(
     () => buildUpNext(nameGroups, progress, Date.now(), { excludeGroupKey }),
     [nameGroups, progress, excludeGroupKey],
@@ -329,6 +333,7 @@ export default function LibraryScreen() {
     ({ item }: { item: Group }) => {
       const isSelectionMode = selectedKeys.size > 0;
       const selected = selectedKeys.has(item.key);
+      const newCount = item.items.filter((v) => newIds.has(v.id)).length;
 
       const handlePress = () => {
         if (isSelectionMode) {
@@ -356,6 +361,7 @@ export default function LibraryScreen() {
           onLongPress={handleLongPress}
           selected={selected}
           watched={groupWatched(item.items, progress)}
+          newCount={newCount}
         />
       ) : (
         <GroupRow
@@ -365,10 +371,11 @@ export default function LibraryScreen() {
           onLongPress={handleLongPress}
           selected={selected}
           watched={groupWatched(item.items, progress)}
+          newCount={newCount}
         />
       );
     },
-    [layout, progress, openGroup, selectedKeys],
+    [layout, progress, openGroup, selectedKeys, newIds],
   );
 
   // Grid cards carry their own 8dp margin, so the gutter is split between the two;
@@ -554,8 +561,8 @@ export default function LibraryScreen() {
   }, [selectedVideoIds, watchToggle, db, libraryVideos]);
 
   const listExtraData = useMemo(
-    () => ({ selectedKeys, progress, layout }),
-    [selectedKeys, progress, layout],
+    () => ({ selectedKeys, progress, layout, newIds }),
+    [selectedKeys, progress, layout, newIds],
   );
 
   return (
