@@ -10,6 +10,7 @@ export interface PlayerPrefs {
   doubleTapSec: DoubleTapSec;
   boostRate: BoostRate;
   rememberSpeed: boolean;
+  resumeRewind: boolean;
   skipIntroSec: SkipIntroSec;
 }
 
@@ -17,6 +18,7 @@ export const DEFAULT_PLAYER_PREFS: Readonly<PlayerPrefs> = {
   doubleTapSec: 10,
   boostRate: 2,
   rememberSpeed: true,
+  resumeRewind: true,
   skipIntroSec: 85,
 };
 
@@ -32,6 +34,10 @@ export function parseBoostRate(value: string | null): BoostRate {
 
 export function parseRememberSpeed(value: string | null): boolean {
   return value === 'false' ? false : DEFAULT_PLAYER_PREFS.rememberSpeed;
+}
+
+export function parseResumeRewind(value: string | null): boolean {
+  return value === 'false' ? false : DEFAULT_PLAYER_PREFS.resumeRewind;
 }
 
 export function parseSkipIntroSec(value: string | null): SkipIntroSec {

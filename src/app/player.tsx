@@ -38,7 +38,7 @@ import {
   cycleMode, isDisplayMode, maxPinchScale, modeLabel, restingScale, snapZoom,
   type DisplayMode, type ZoomState,
 } from '@/player/zoom';
-import { shouldResume } from '@/player/resume';
+import { resumeTargetMs, shouldResume } from '@/player/resume';
 import { ignoreIfReleased } from '@/player/released-object';
 import { seekTarget, tapZone } from '@/player/seek';
 import { doubleTapAction } from '@/player/double-tap';
@@ -231,7 +231,9 @@ export default function PlayerScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uri]);
 
-  const { doubleTapSec, boostRate, rememberSpeed, skipIntroSec } = usePlayerPrefs();
+  const { doubleTapSec, boostRate, rememberSpeed, resumeRewind, skipIntroSec } = usePlayerPrefs();
+  const resumeRewindRef = useRef(resumeRewind);
+  resumeRewindRef.current = resumeRewind;
   const introSec = resolveIntroSec(skipIntroSec, showPrefs.prefs);
   const { spacing, radius } = useTheme();
   const [rate, setRate] = useState(1);
@@ -540,12 +542,15 @@ export default function PlayerScreen() {
         const saved = await getProgressForVideo(db, videoId);
         if (cancelled) return;
         if (saved && shouldResume(saved.positionMs, saved.percent)) {
+          const resumeRewind = resumeRewindRef.current;
+          const targetMs = resumeTargetMs(saved.positionMs, Date.now() - saved.lastPlayedAt, resumeRewind);
+          const targetSec = targetMs / 1000;
           ignoreIfReleased(() => {
-            player.currentTime = saved.positionMs / 1000;
+            player.currentTime = targetSec;
           }, 'resume');
-          openingSeekSecRef.current = saved.positionMs / 1000;
-          lastPositionSecRef.current = saved.positionMs / 1000;
-          setResumePositionSec(saved.positionMs / 1000);
+          openingSeekSecRef.current = targetSec;
+          lastPositionSecRef.current = targetSec;
+          setResumePositionSec(targetSec);
           setSnackbarVisible(true);
         }
       } catch {

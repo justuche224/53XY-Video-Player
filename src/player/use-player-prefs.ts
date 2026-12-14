@@ -8,6 +8,7 @@ import {
   parseBoostRate,
   parseDoubleTapSec,
   parseRememberSpeed,
+  parseResumeRewind,
   parseSkipIntroSec,
   type PlayerPrefs,
 } from './player-prefs';
@@ -18,6 +19,7 @@ const PARSERS: { [K in PrefKey]: (value: string | null) => PlayerPrefs[K] } = {
   doubleTapSec: parseDoubleTapSec,
   boostRate: parseBoostRate,
   rememberSpeed: parseRememberSpeed,
+  resumeRewind: parseResumeRewind,
   skipIntroSec: parseSkipIntroSec,
 };
 
@@ -34,6 +36,7 @@ export function usePlayerPrefs() {
     doubleTapSec: 0,
     boostRate: 0,
     rememberSpeed: 0,
+    resumeRewind: 0,
     skipIntroSec: 0,
   });
 
@@ -92,6 +95,10 @@ export function usePlayerPrefs() {
     (next: PlayerPrefs['rememberSpeed']) => update('rememberSpeed', next),
     [update],
   );
+  const setResumeRewind = useCallback(
+    (next: PlayerPrefs['resumeRewind']) => update('resumeRewind', next),
+    [update],
+  );
   const setSkipIntroSec = useCallback(
     (next: PlayerPrefs['skipIntroSec']) => update('skipIntroSec', next),
     [update],
@@ -101,10 +108,12 @@ export function usePlayerPrefs() {
     doubleTapSec: prefs.doubleTapSec,
     boostRate: prefs.boostRate,
     rememberSpeed: prefs.rememberSpeed,
+    resumeRewind: prefs.resumeRewind,
     skipIntroSec: prefs.skipIntroSec,
     setDoubleTapSec,
     setBoostRate,
     setRememberSpeed,
+    setResumeRewind,
     setSkipIntroSec,
   };
 }

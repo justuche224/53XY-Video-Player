@@ -56,6 +56,7 @@ export default function PlayerSettingsScreen() {
     boostRate, setBoostRate,
     skipIntroSec, setSkipIntroSec,
     rememberSpeed, setRememberSpeed,
+    resumeRewind, setResumeRewind,
   } = usePlayerPrefs();
 
   // `momentsDirIsShared()` is not a pure read — through `ensureMomentsDir()`
@@ -245,6 +246,11 @@ export default function PlayerSettingsScreen() {
             label="Keep speed across episodes"
             value={rememberSpeed}
             onValueChange={setRememberSpeed}
+          />
+          <SettingSwitch
+            label="Rewind a little when resuming"
+            value={resumeRewind}
+            onValueChange={setResumeRewind}
           />
         </SettingsGroup>
       </ScrollView>

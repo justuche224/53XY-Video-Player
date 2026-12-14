@@ -6,6 +6,7 @@ import {
   parseBoostRate,
   parseDoubleTapSec,
   parseRememberSpeed,
+  parseResumeRewind,
   parseSkipIntroSec,
   shouldShowSkipIntro,
 } from '../player-prefs';
@@ -19,6 +20,7 @@ describe('player preferences', () => {
       doubleTapSec: 10,
       boostRate: 2,
       rememberSpeed: true,
+      resumeRewind: true,
       skipIntroSec: 85,
     });
   });
@@ -59,6 +61,15 @@ describe('player preferences', () => {
     ['invalid', true],
   ] as const)('parses remember speed (%s)', (value, expected) => {
     expect(parseRememberSpeed(value)).toBe(expected);
+  });
+
+  it.each([
+    [null, true],
+    ['true', true],
+    ['false', false],
+    ['0', true],
+  ] as const)('parses resume rewind (%s)', (value, expected) => {
+    expect(parseResumeRewind(value)).toBe(expected);
   });
 });
 
