@@ -19,3 +19,16 @@ export function resumeRewindMs(awayMs: number): number {
 export function resumeTargetMs(savedMs: number, awayMs: number, enabled: boolean): number {
   return enabled ? Math.max(0, savedMs - resumeRewindMs(awayMs)) : savedMs;
 }
+
+// The stretch a resume rewind replays: from the rewound target up to the
+// saved position. While playback is still inside it, progress keeps the
+// saved position, so opens shorter than the rewind never walk it backwards.
+export interface ResumeGap {
+  fromSec: number;
+  savedSec: number;
+}
+
+export function positionToStoreSec(positionSec: number, gap: ResumeGap | null): number {
+  if (gap && positionSec >= gap.fromSec && positionSec < gap.savedSec) return gap.savedSec;
+  return positionSec;
+}

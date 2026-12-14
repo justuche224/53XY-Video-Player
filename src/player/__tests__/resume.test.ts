@@ -1,4 +1,4 @@
-import { resumeRewindMs, resumeTargetMs, shouldResume } from '../resume';
+import { positionToStoreSec, resumeRewindMs, resumeTargetMs, shouldResume } from '../resume';
 describe('shouldResume', () => {
   it('resumes mid-video past the 5s floor', () => {
     expect(shouldResume(30_000, 0.25)).toBe(true);
@@ -21,3 +21,23 @@ it('subtracts the rewind', () => expect(resumeTargetMs(600_000, HOUR, true)).toB
 it('clamps at 0', () => expect(resumeTargetMs(8_000, 7 * DAY, true)).toBe(0));
 it('disabled returns the saved position', () => expect(resumeTargetMs(600_000, 7 * DAY, false)).toBe(600_000));
 it('within 2 minutes returns the saved position', () => expect(resumeTargetMs(600_000, 30_000, true)).toBe(600_000));
+
+describe('positionToStoreSec', () => {
+  const gap = { fromSec: 580, savedSec: 600 };
+  it('stores the saved position while inside the rewound gap', () => {
+    expect(positionToStoreSec(580, gap)).toBe(600);
+    expect(positionToStoreSec(590.5, gap)).toBe(600);
+  });
+  it('stores the real position once playback reaches the saved position', () => {
+    expect(positionToStoreSec(600, gap)).toBe(600);
+  });
+  it('stores the real position past the saved position', () => {
+    expect(positionToStoreSec(612, gap)).toBe(612);
+  });
+  it('stores the real position before the gap (the user went further back)', () => {
+    expect(positionToStoreSec(300, gap)).toBe(300);
+  });
+  it('stores the real position with no gap', () => {
+    expect(positionToStoreSec(590, null)).toBe(590);
+  });
+});

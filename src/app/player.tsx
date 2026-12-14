@@ -38,8 +38,8 @@ import {
   cycleMode, isDisplayMode, maxPinchScale, modeLabel, restingScale, snapZoom,
   type DisplayMode, type ZoomState,
 } from '@/player/zoom';
-import { readResumeRewind } from '@/player/player-prefs';
-import { resumeTargetMs, shouldResume } from '@/player/resume';
+import { readResumeRewind, shouldShowSkipIntro } from '@/player/player-prefs';
+import { positionToStoreSec, resumeTargetMs, shouldResume, type ResumeGap } from '@/player/resume';
 import {
   endReplay,
   pickReplaySource,
@@ -56,7 +56,6 @@ import { panAxis, panHalf, clamp01, scrubDeltaSec } from '@/player/pan';
 import { useBackgroundPlay } from '@/player/use-background-play';
 import { usePictureInPicture } from '@/player/use-pip';
 import { useAutoplayNext } from '@/player/use-autoplay-next';
-import { shouldShowSkipIntro } from '@/player/player-prefs';
 import { usePlayerPrefs } from '@/player/use-player-prefs';
 import {
   appliedSummary, decideEmbeddedSubtitle, matchTrack, resolveDisplayMode,
@@ -417,6 +416,9 @@ export default function PlayerScreen() {
   const openedPastMarkRef = useRef(false);
   // Duration and show preferences may arrive after the initial seek.
   const openingSeekSecRef = useRef<number | null>(null);
+  // Set when a resume rewind lands before the saved position; while playback
+  // is still inside that stretch, progress writes keep the saved position.
+  const resumeGapRef = useRef<ResumeGap | null>(null);
   const creditsSecRef = useRef<number | null>(null);
   creditsSecRef.current = showKey !== null && loadedKey === showKey ? showPrefs.prefs.creditsSec : null;
   const [sleepTimer, setSleepTimer] = useState<SleepTimer | null>(null);
@@ -475,7 +477,7 @@ export default function PlayerScreen() {
   // cleanup after expo-video has released the shared player object.
   const flushProgress = useCallback(() => {
     if (!canPersistRef.current || skipFlushForRef.current === currentVideoIdRef.current) return;
-    const positionMs = lastPositionSecRef.current * 1000;
+    const positionMs = positionToStoreSec(lastPositionSecRef.current, resumeGapRef.current) * 1000;
     const durationMs = lastDurationSecRef.current > 0 ? lastDurationSecRef.current * 1000 : null;
     upsertProgress(
       db,
@@ -490,6 +492,7 @@ export default function PlayerScreen() {
     creditsCancelledRef.current = false;
     openedPastMarkRef.current = false;
     openingSeekSecRef.current = null;
+    resumeGapRef.current = null;
     setAutoplayCountdown(null);
   }, [videoId]);
 
@@ -534,6 +537,7 @@ export default function PlayerScreen() {
       }, 'startMs');
       openingSeekSecRef.current = startAtMs / 1000;
       lastPositionSecRef.current = startAtMs / 1000;
+      resumeGapRef.current = null;
       setResumeCheckedPlayer(player);
       honoredStartForRef.current = videoId;
       router.setParams({ startMs: '' });
@@ -555,11 +559,16 @@ export default function PlayerScreen() {
         if (saved && shouldResume(saved.positionMs, saved.percent)) {
           const targetMs = resumeTargetMs(saved.positionMs, Date.now() - saved.lastPlayedAt, resumeRewind);
           const targetSec = targetMs / 1000;
+          const savedSec = saved.positionMs / 1000;
           ignoreIfReleased(() => {
             player.currentTime = targetSec;
           }, 'resume');
-          openingSeekSecRef.current = targetSec;
+          // The saved position, not the rewound target: a video saved past its
+          // credits mark must keep the "opened past the mark" protection even
+          // when the rewind lands before the mark.
+          openingSeekSecRef.current = savedSec;
           lastPositionSecRef.current = targetSec;
+          resumeGapRef.current = targetSec < savedSec ? { fromSec: targetSec, savedSec } : null;
           setResumePositionSec(targetSec);
           setSnackbarVisible(true);
         }
@@ -747,6 +756,9 @@ export default function PlayerScreen() {
         if (loopBackTarget(abLoopRef.current, payload.currentTime) !== null && checkAbLoop()) return;
         setPositionSec(payload.currentTime);
         lastPositionSecRef.current = payload.currentTime;
+        if (resumeGapRef.current && payload.currentTime >= resumeGapRef.current.savedSec) {
+          resumeGapRef.current = null;
+        }
         const replayTick = tickReplay(replayRef.current, payload.currentTime);
         if (replayTick.disable) {
           replayRef.current = replayTick.state;
@@ -790,7 +802,7 @@ export default function PlayerScreen() {
         if (!player.playing || !canPersistRef.current) return;
         const nowMs = Date.now();
         if (shouldWrite(lastWriteRef.current, nowMs)) {
-          const positionMs = payload.currentTime * 1000;
+          const positionMs = positionToStoreSec(payload.currentTime, resumeGapRef.current) * 1000;
           const durationMs = player.duration ? player.duration * 1000 : null;
           upsertProgress(
             db,
@@ -966,6 +978,10 @@ export default function PlayerScreen() {
   // ── End of video: sleep timer, then A–B loop, then autoplay ───────────────
   useEffect(() => {
     const sub = player.addListener('playToEnd', () => {
+      // Ends the replay-line subtitles like a seek: replaying from the end
+      // never passes through handleUserSeek, so a turn-off point past the end
+      // would otherwise leave them on.
+      endReplayLine('seek');
       if (skipFlushForRef.current === currentVideoIdRef.current) return;
       if (sleepTimerRef.current?.kind === 'endOfVideo') {
         // Playback already stopped at the end; just disarm and report.
@@ -986,7 +1002,7 @@ export default function PlayerScreen() {
       }
     });
     return () => sub.remove();
-  }, [player, showToast, checkAbLoop]);
+  }, [player, showToast, checkAbLoop, endReplayLine]);
 
   // Tick the countdown once a second; advance when it reaches 0.
   useEffect(() => {
@@ -1337,6 +1353,7 @@ export default function PlayerScreen() {
           player.currentTime = 0;
           setPositionSec(0);
           lastPositionSecRef.current = 0;
+          resumeGapRef.current = null;
         }
         player.play();
       }
@@ -1359,6 +1376,7 @@ export default function PlayerScreen() {
   const handleUserSeek = useCallback(
     (sec: number) => {
       endReplayLine('seek');
+      resumeGapRef.current = null;
       handleSeek(sec);
     },
     [endReplayLine, handleSeek],
@@ -1411,7 +1429,8 @@ export default function PlayerScreen() {
       const live = player.currentTime;
       if (Number.isFinite(live)) position = live;
     }, 'handleReplayLine');
-    const subtitlesShowing = activeSubtitle !== null || subtitles.active !== null;
+    const subtitlesShowing =
+      activeSubtitle !== null || subtitles.active !== null || subtitles.secondaryActive !== null;
     const source = pickReplaySource({
       // expo-video types `id` as optional; a track without one could not be
       // found again to turn on, so it is not offered.
@@ -1513,6 +1532,7 @@ export default function PlayerScreen() {
             player.currentTime = 0;
             setPositionSec(0);
             lastPositionSecRef.current = 0;
+            resumeGapRef.current = null;
           }
           player.play();
           setSeekFlash((prev) => ({ kind: 'center', glyph: isEnded ? '↻' : '▶', nonce: (prev?.nonce ?? 0) + 1 }));
@@ -1522,6 +1542,7 @@ export default function PlayerScreen() {
       const delta = zone === 'left' ? -doubleTapSec : doubleTapSec;
       const target = seekTarget(lastPositionSecRef.current, delta, lastDurationSecRef.current);
       endReplayLine('seek');
+      resumeGapRef.current = null;
       player.currentTime = target;
       setPositionSec(target);
       lastPositionSecRef.current = target;
@@ -1715,6 +1736,7 @@ export default function PlayerScreen() {
     if (success && axis === 'horizontal') {
       const target = scrubTargetRef.current;
       endReplayLine('seek');
+      resumeGapRef.current = null;
       // Guarded like the other gesture callbacks: lifting the finger as the
       // screen unmounts would otherwise seek a released player. The HUD teardown
       // below still runs — it must, guard or no guard.
@@ -2008,6 +2030,7 @@ export default function PlayerScreen() {
                     onDismiss={() => setSnackbarVisible(false)}
                     onRestart={() => {
                       endReplayLine('seek');
+                      resumeGapRef.current = null;
                       ignoreIfReleased(() => {
                         player.currentTime = 0;
                         setPositionSec(0);
