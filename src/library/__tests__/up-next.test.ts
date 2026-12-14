@@ -79,6 +79,18 @@ describe('buildUpNext', () => {
     expect(buildUpNext([series], new Map([[ep3.id, finished]]), NOW)).toEqual([]);
   });
 
+  it('skips the completed next episode and selects an unplayed episode after it', () => {
+    const longerSeries = show('show', [ep1, ep2, ep3, ep4]);
+    const progress: ProgressMap = new Map([
+      [ep2.id, finished],
+      [ep3.id, finishedEarlier],
+    ]);
+
+    expect(buildUpNext([longerSeries], progress, NOW)).toMatchObject([
+      { video: ep4, kind: 'next', percent: 0 },
+    ]);
+  });
+
   it('breaks timestamp ties in favor of the later episode in group order', () => {
     const progress: ProgressMap = new Map([
       [ep2.id, finished],
@@ -86,6 +98,17 @@ describe('buildUpNext', () => {
     ]);
 
     expect(buildUpNext([series], progress, NOW)).toMatchObject([{ video: ep3 }]);
+  });
+
+  it('continues the later episode when it ties with a completed earlier episode', () => {
+    const progress: ProgressMap = new Map([
+      [ep1.id, finished],
+      [ep2.id, entry(NOW, 0.4, false, 40_000)],
+    ]);
+
+    expect(buildUpNext([series], progress, NOW)).toMatchObject([
+      { video: ep2, kind: 'continue', percent: 0.4 },
+    ]);
   });
 
   it('skips one-item name groups and folder groups', () => {
