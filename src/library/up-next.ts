@@ -25,10 +25,16 @@ export function newEpisodeIds(nameGroups: Group[], progress: ProgressMap, nowMs:
   for (const group of nameGroups) {
     if (!isShow(group) || !group.items.some(({ id }) => progress.has(id))) continue;
 
+    const earliestFirstSeenAt = group.items.reduce(
+      (earliest, { firstSeenAt }) => Math.min(earliest, firstSeenAt ?? 0),
+      Infinity,
+    );
+
     for (const { id, firstSeenAt } of group.items) {
       if (
         typeof firstSeenAt === 'number' &&
         firstSeenAt > 0 &&
+        firstSeenAt > earliestFirstSeenAt &&
         nowMs - firstSeenAt <= NEW_WINDOW_MS &&
         !progress.has(id)
       ) {
@@ -44,13 +50,13 @@ export function buildUpNext(
   nameGroups: Group[],
   progress: ProgressMap,
   nowMs: number,
-  opts?: { excludeGroupKey?: string | null },
+  opts?: { excludeVideoId?: string | null },
 ): UpNextItem[] {
   const newIds = newEpisodeIds(nameGroups, progress, nowMs);
   const items: UpNextItem[] = [];
 
   for (const group of nameGroups) {
-    if (!isShow(group) || group.key === opts?.excludeGroupKey) continue;
+    if (!isShow(group)) continue;
 
     let latest: { index: number; entry: ProgressEntry } | undefined;
     for (const [index, video] of group.items.entries()) {
@@ -66,9 +72,9 @@ export function buildUpNext(
     const resume = shouldResume(positionMs, percent);
     const video = resume
       ? group.items[latest.index]
-      : group.items.find((item, index) => index > latest.index && !progress.get(item.id)?.completed);
+      : group.items.find((item, index) => index >= latest.index && !progress.get(item.id)?.completed);
 
-    if (video) {
+    if (video && video.id !== opts?.excludeVideoId) {
       items.push({
         group,
         video,

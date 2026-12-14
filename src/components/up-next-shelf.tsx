@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { memo, type JSX } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { AppText } from './app-text';
@@ -12,7 +12,7 @@ import { formatTime } from '@/player/format-time';
 import { RADIUS } from '@/theme/resolve-theme';
 import { useTheme } from '@/theme/theme-provider';
 
-export function UpNextShelf({
+export const UpNextShelf = memo(function UpNextShelf({
   items,
   onPlay,
   onLongPress,
@@ -92,7 +92,7 @@ export function UpNextShelf({
       </ScrollView>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: { width: 160, borderRadius: RADIUS.md },

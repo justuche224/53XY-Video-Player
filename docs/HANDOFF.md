@@ -78,7 +78,7 @@
 | Show memory + skip credits | Per-show speed, audio track, subtitles, picture mode, intro length, and credits mark (migration v14) | ✅ merged (device-verify pending) |
 | Up Next shelf + new-episode badges | Home shelf for shows in progress and first-seen tracking for new episodes (migration v15) | built (device-verify pending) |
 
-Tests: **527 passing**, `npx tsc --noEmit` clean.
+Tests: **825 passing**, `npx tsc --noEmit` clean.
 
 > Counting note: a bare `npm test` also picks up a stale copy of the suite under
 > `.claude/worktrees/agent-aadc8d4acf52194cf/` left behind by an earlier agent run,
@@ -217,6 +217,6 @@ The **player feel pack** ([spec](./superpowers/specs/2026-07-28-player-feel-pack
 
 - **Show memory + skip credits** — Migration v14 adds `show_prefs` and `watch_progress.subtitle_user_set`. The player remembers speed, audio track, subtitles, picture mode, and intro length per show. A saved credits mark starts the next-episode countdown while playback continues. Letting it finish marks the episode watched and clears its resume position. [Android device checklist](./superpowers/plans/2026-12-14-show-memory-device-checklist.md).
 
-- **Up Next shelf + new-episode badges** — Home shows `Up next` on the Videos and Folders tabs for name-mode groups with 2 or more items. The shelf excludes the hero's show, uses a 60-day stale cutoff, and shows up to 12 cards in most-recently-played order. Migration v15 records when each new file is first seen. Unplayed episodes added in the last 14 days to shows the user has watched can show `NEW` on the shelf, `N new` on the show's card or row (e.g. `2 new`), and a marker on the episode row. A fresh install or data clear shows zero new-episode badges. [Android device checklist](./superpowers/plans/2026-12-14-up-next-device-checklist.md).
+- **Up Next shelf + new-episode badges** — Home shows `Up next` on the Videos and Folders tabs for name-mode groups with 2 or more items. The shelf never repeats the hero's episode, uses a 60-day stale cutoff, and shows up to 12 cards in most-recently-played order. Migration v15 records when each new file is first seen. Unplayed episodes added in the last 14 days to shows the user has watched can show `NEW` on the shelf, `N new` on the show's card or row (e.g. `2 new`), and a marker on the episode row. A fresh install or data clear shows zero new-episode badges. [Android device checklist](./superpowers/plans/2026-12-14-up-next-device-checklist.md).
 
 Older entries archived in [CHANGELOG.md](./CHANGELOG.md).

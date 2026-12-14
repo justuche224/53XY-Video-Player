@@ -62,6 +62,15 @@ describe('buildUpNext', () => {
     ]);
   });
 
+  it('offers the latest episode as next when it was opened too briefly to resume', () => {
+    const progress: ProgressMap = new Map([
+      [ep1.id, finishedEarlier],
+      [ep2.id, entry(NOW, 0.03, false, 3000)],
+    ]);
+
+    expect(buildUpNext([series], progress, NOW)).toMatchObject([{ video: ep2, kind: 'next' }]);
+  });
+
   it('skips completed episodes and accepts an incomplete episode with progress', () => {
     const longerSeries = show('show', [ep1, ep2, ep3, ep4]);
     const progress: ProgressMap = new Map([
@@ -130,15 +139,28 @@ describe('buildUpNext', () => {
     expect(buildUpNext([series], progress, NOW + 1)).toEqual([]);
   });
 
-  it('excludes only the show with the specified key', () => {
+  it('excludes only the item with the specified video ID', () => {
     const other = show('other', [ep3, ep4]);
     const progress: ProgressMap = new Map([
       [ep1.id, finished],
       [ep3.id, finishedEarlier],
     ]);
 
-    expect(buildUpNext([series, other], progress, NOW, { excludeGroupKey: series.key }))
+    expect(buildUpNext([series, other], progress, NOW, { excludeVideoId: ep2.id }))
       .toMatchObject([{ group: other, video: ep4 }]);
+  });
+
+  it('offers the next episode when the hero episode is finished', () => {
+    const progress: ProgressMap = new Map([[ep2.id, finished]]);
+
+    expect(buildUpNext([series], progress, NOW, { excludeVideoId: ep2.id }))
+      .toMatchObject([{ video: ep3, kind: 'next' }]);
+  });
+
+  it('omits the shelf item when the hero episode can resume', () => {
+    const progress: ProgressMap = new Map([[ep2.id, entry(NOW, 0.4, false, 40_000)]]);
+
+    expect(buildUpNext([series], progress, NOW, { excludeVideoId: ep2.id })).toEqual([]);
   });
 
   it('sorts shows by latest play, newest first', () => {
@@ -189,6 +211,13 @@ describe('newEpisodeIds', () => {
 
     expect(newEpisodeIds(groups, progress, NOW)).toEqual(new Set());
     expect(buildUpNext(groups, progress, NOW)).toEqual([]);
+  });
+
+  it('does not mark episodes from the first scan after one episode is played', () => {
+    const groups = [show('show', series.items.map(({ id }) => video(id, NOW)))];
+    const progress: ProgressMap = new Map([[ep1.id, finished]]);
+
+    expect(newEpisodeIds(groups, progress, NOW)).toEqual(new Set());
   });
 
   it('does not mark episodes with zero or missing first-seen timestamps', () => {

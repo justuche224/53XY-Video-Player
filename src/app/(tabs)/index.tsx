@@ -282,20 +282,15 @@ export default function LibraryScreen() {
     [heroVideo, groupOf],
   );
 
-  const excludeGroupKey = useMemo(
-    () =>
-      heroKind === 'continue' && heroVideo
-        ? nameGroups.find((group) => group.items.some((item) => item.id === heroVideo.id))?.key ?? null
-        : null,
-    [nameGroups, heroKind, heroVideo],
-  );
   const newIds = useMemo(
     () => newEpisodeIds(nameGroups, progress, Date.now()),
     [nameGroups, progress],
   );
   const upNext = useMemo(
-    () => buildUpNext(nameGroups, progress, Date.now(), { excludeGroupKey }),
-    [nameGroups, progress, excludeGroupKey],
+    () => buildUpNext(nameGroups, progress, Date.now(), {
+      excludeVideoId: heroKind === 'continue' ? heroVideo?.id ?? null : null,
+    }),
+    [nameGroups, progress, heroKind, heroVideo?.id],
   );
 
   const openVideo = useCallback(
