@@ -55,7 +55,7 @@ import {
 import { useShowPrefs } from '@/player/use-show-prefs';
 import { usePreviewStrip } from '@/player/use-preview-strip';
 import { shouldAutoplayNext, AUTOPLAY_COUNTDOWN_SEC } from '@/player/autoplay-next';
-import { creditsMarkSec, shouldShowCreditsCard } from '@/player/credits';
+import { captureCreditsSec, creditsMarkSec, shouldNudgeCredits, shouldShowCreditsCard } from '@/player/credits';
 import { badgeMinutes, fadeVolume, remainingSec, type SleepTimer } from '@/player/sleep-timer';
 import { parseEpisode } from '@/library/parse-episode';
 import { formatEpisodeLabel } from '@/library/episode-label';
@@ -78,6 +78,7 @@ import { TracksSheet } from '@/components/player/tracks-sheet';
 import { LockOverlay } from '@/components/player/lock-overlay';
 import { AutoplayCard } from '@/components/player/autoplay-card';
 import { SleepSheet } from '@/components/player/sleep-sheet';
+import { CreditsNudgeSnackbar, ShowSheet } from '@/components/player/show-sheet';
 import { PlayerToast } from '@/components/player/player-toast';
 import { PlayerPressableScale } from '@/components/player/player-pressable-scale';
 import { ChromeButton } from '@/components/player/chrome-button';
@@ -110,6 +111,12 @@ const VERTICAL_GAIN = 2;
 
 // Minimum gap between A–B loop-back seeks (see checkAbLoop).
 const AB_LOOP_SEEK_COOLDOWN_MS = 350;
+
+interface PendingCreditsNudge {
+  showKey: string;
+  creditsSec: number;
+  targetId: string;
+}
 
 export default function PlayerScreen() {
   const params = useLocalSearchParams<{
@@ -291,6 +298,7 @@ export default function PlayerScreen() {
   const [activeSubtitle, setActiveSubtitle] = useState<SubtitleTrack | null>(null);
   const [activeAudio, setActiveAudio] = useState<AudioTrack | null>(null);
   const [tracksSheetVisible, setTracksSheetVisible] = useState(false);
+  const [showSheetVisible, setShowSheetVisible] = useState(false);
 
   // ── External subtitles ───────────────────────────────────────────────────
   const subtitles = useSubtitles({
@@ -382,6 +390,11 @@ export default function PlayerScreen() {
 
   // ── Resume snackbar state ────────────────────────────────────────────────
   const [snackbarVisible, setSnackbarVisible] = useState(false);
+  const [creditsNudge, setCreditsNudge] = useState<PendingCreditsNudge | null>(null);
+  // A playlist can continue into a different show. Save to the episode's source show.
+  const previousShowKey = creditsNudge && creditsNudge.showKey !== showKey ? creditsNudge.showKey : null;
+  const previousShowPrefs = useShowPrefs(previousShowKey);
+  const nudgePrefs = previousShowKey === null ? showPrefs : previousShowPrefs;
   const [resumePositionSec, setResumePositionSec] = useState(0);
   const [resumeCheckedPlayer, setResumeCheckedPlayer] = useState<VideoPlayer | null>(null);
 
@@ -1602,7 +1615,7 @@ export default function PlayerScreen() {
   // ── Next / Prev handlers ─────────────────────────────────────────────────
   function handleNavigateTo(
     target: { id: string; uri: string; filename: string },
-    opts?: { markCurrentPlayed?: boolean },
+    opts?: { markCurrentPlayed?: boolean; creditsNudge?: PendingCreditsNudge },
   ) {
     if (opts?.markCurrentPlayed && canPersist) {
       const currentVideoId = currentVideoIdRef.current;
@@ -1622,6 +1635,7 @@ export default function PlayerScreen() {
     setAbLoop(abLoopRef.current);
     setSkipIntroDismissed(false);
     setSnackbarVisible(false);
+    setCreditsNudge(opts?.creditsNudge ?? null);
     setSubtitleTracks([]);
     setAudioTracks([]);
     setActiveSubtitle(null);
@@ -1636,6 +1650,20 @@ export default function PlayerScreen() {
     // Changing `uri` recreates the player (expo-video); the [player, videoId]
     // effect then runs resume + play and the subscription effects re-bind.
     router.setParams({ videoId: target.id, uri: target.uri, title: target.filename });
+  }
+
+  function handleNext() {
+    if (!next) return;
+    const position = lastPositionSecRef.current;
+    const duration = lastDurationSecRef.current;
+    const candidate = showKey !== null && loadedKey === showKey &&
+      shouldNudgeCredits(position, duration, showPrefs.prefs)
+      ? captureCreditsSec(position, duration)
+      : null;
+    const nudge = showKey !== null && candidate !== null
+      ? { showKey, creditsSec: candidate, targetId: next.id }
+      : undefined;
+    handleNavigateTo(next, { creditsNudge: nudge });
   }
 
   // ── Scrub preview strip (lazy background generation) ─────────────────────
@@ -1668,6 +1696,11 @@ export default function PlayerScreen() {
       <ChromeButton onPress={() => setTracksSheetVisible(true)}>
         <MaterialIcons name="subtitles" size={22} color="#fff" />
       </ChromeButton>
+      {showKey !== null && (
+        <ChromeButton onPress={() => setShowSheetVisible(true)}>
+          <MaterialIcons name="live-tv" size={22} color="#fff" accessibilityLabel="Show settings" />
+        </ChromeButton>
+      )}
       <ChromeButton onPress={handleRotate}>
         <MaterialIcons
           name={orientationLocked ? 'screen-lock-rotation' : 'screen-rotation'}
@@ -1684,6 +1717,7 @@ export default function PlayerScreen() {
 
   const anySheetOpen =
     tracksSheetVisible ||
+    showSheetVisible ||
     sleepSheetVisible ||
     noteSheetFor !== null ||
     subtitleSearchVisible ||
@@ -1765,7 +1799,7 @@ export default function PlayerScreen() {
           >
             {/* Layer 3: Chrome overlay — box-none so empty space falls through to gesture layer */}
             <ControlsOverlay
-              playing={playing}
+              playing={playing && !showSheetVisible}
               visible={controlsVisible}
               onAutoHide={handleAutoHide}
             >
@@ -1785,13 +1819,7 @@ export default function PlayerScreen() {
                       }
                     : undefined
                 }
-                onNext={
-                  queue
-                    ? () => {
-                        if (next) void handleNavigateTo(next);
-                      }
-                    : undefined
-                }
+                onNext={queue ? handleNext : undefined}
                 hasPrev={prev !== null}
                 hasNext={next !== null}
               />
@@ -1872,6 +1900,22 @@ export default function PlayerScreen() {
               </View>
             )}
 
+            {creditsNudge && creditsNudge.targetId === videoId && nudgePrefs.loadedKey === creditsNudge.showKey &&
+              resumeCheckedPlayer === player && !snackbarVisible && !savedMoment && (
+                <View style={styles.snackbarContainer} pointerEvents="box-none">
+                  <CreditsNudgeSnackbar
+                    onSet={() => {
+                      nudgePrefs.patch({ creditsSec: creditsNudge.creditsSec });
+                      setCreditsNudge(null);
+                    }}
+                    onDismiss={() => {
+                      nudgePrefs.bumpNudge();
+                      setCreditsNudge(null);
+                    }}
+                  />
+                </View>
+              )}
+
             {savedMoment && (
               <View style={styles.snackbarContainer} pointerEvents="box-none">
                 <MomentSnackbar
@@ -1928,6 +1972,30 @@ export default function PlayerScreen() {
               initialNote={noteSheetFor.note ?? ''}
               onSave={handleSaveNote}
               onClose={() => setNoteSheetFor(null)}
+            />
+          )}
+
+          {showSheetVisible && showTitle !== null && (
+            <ShowSheet
+              showTitle={showTitle}
+              prefs={showPrefs.prefs}
+              globalIntroSec={skipIntroSec}
+              capture={{
+                positionSec: lastPositionSecRef.current,
+                durationSec: lastDurationSecRef.current,
+              }}
+              labels={{
+                audio: showPrefs.prefs.audio
+                  ? matchTrack(audioTracks, showPrefs.prefs.audio)?.label || null
+                  : null,
+                subtitle: showPrefs.prefs.subtitle && showPrefs.prefs.subtitle !== 'off'
+                  ? matchTrack(subtitleTracks, showPrefs.prefs.subtitle)?.label || null
+                  : null,
+                displayMode: null,
+              }}
+              onPatch={patchShow}
+              onReset={showPrefs.clearAll}
+              onClose={() => setShowSheetVisible(false)}
             />
           )}
 

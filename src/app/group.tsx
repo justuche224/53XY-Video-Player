@@ -16,11 +16,14 @@ import { Screen } from '@/components/screen';
 import { VideoInfoSheet } from '@/components/video-info-sheet';
 import { AddToPlaylistSheet } from '@/components/add-to-playlist-sheet';
 import { EditGroupSheet } from '@/components/edit-group-sheet';
+import { ShowSheet } from '@/components/player/show-sheet';
 import { getHistory } from '@/db/history-repo';
 import { getProgressMap, setVideosPlayedState, type ProgressMap } from '@/db/progress-repo';
 import { setManualGroup } from '@/db/manual-groups-repo';
 import { resolveLastPlayed } from '@/player/resume-last';
 import { stashQueue } from '@/player/queue-store';
+import { usePlayerPrefs } from '@/player/use-player-prefs';
+import { useShowPrefs } from '@/player/use-show-prefs';
 import {
   buildSeasonRows,
   type Season,
@@ -42,6 +45,7 @@ export default function GroupDetailScreen() {
   const { key, mode } = useLocalSearchParams<{ key: string; mode: 'name' | 'folder' }>();
   const { groups, loading } = useGroups(mode === 'folder' ? 'folder' : 'name');
   const { reload } = useLibraryData();
+  const { skipIntroSec } = usePlayerPrefs();
   const [progress, setProgress] = useState<ProgressMap>(new Map());
   const [collapsedSeasons, setCollapsedSeasons] = useState<ReadonlySet<Season>>(new Set());
   const watchUpdateInFlight = useRef(false);
@@ -52,7 +56,10 @@ export default function GroupDetailScreen() {
   const [playlistVideoIds, setPlaylistVideoIds] = useState<string[]>([]);
   const [ungroupVideoIds, setUngroupVideoIds] = useState<string[]>([]);
 
+  const [showSheetVisible, setShowSheetVisible] = useState(false);
   const group = useMemo(() => groups.find((g) => g.key === key), [groups, key]);
+  const show = group?.kind === 'name' && group.items.length >= 2 ? group : null;
+  const showPrefs = useShowPrefs(showSheetVisible ? show?.key ?? null : null);
   const seasonRows = useMemo(
     () => buildSeasonRows(group?.items ?? [], progress, collapsedSeasons),
     [group?.items, progress, collapsedSeasons],
@@ -326,6 +333,13 @@ export default function GroupDetailScreen() {
             });
           }}
           overflowActions={[
+            ...(show ? ([
+              {
+                icon: 'tv-outline',
+                label: 'Show settings',
+                onPress: () => setShowSheetVisible(true),
+              },
+            ] satisfies OverflowAction[]) : []),
             ...(selectedIds.size === 1
               ? ([
                   {
@@ -359,6 +373,18 @@ export default function GroupDetailScreen() {
               },
             },
           ]}
+        />
+      )}
+
+      {showSheetVisible && show && (
+        <ShowSheet
+          showTitle={show.title}
+          prefs={showPrefs.prefs}
+          globalIntroSec={skipIntroSec}
+          labels={{ audio: null, subtitle: null, displayMode: null }}
+          onPatch={showPrefs.patch}
+          onReset={showPrefs.clearAll}
+          onClose={() => setShowSheetVisible(false)}
         />
       )}
 
