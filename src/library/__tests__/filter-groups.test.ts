@@ -45,10 +45,10 @@ describe('filterGroupsByWatchState', () => {
   const fresh = watchGroup('Fresh', 'e', 'f');
   const groups = [started, partial, completed, fresh];
   const progress: ProgressMap = new Map([
-    ['a', { percent: 0.4, positionMs: 400, completed: false }],
-    ['b', { percent: 1, positionMs: 0, completed: true }],
-    ['d', { percent: 0.2, positionMs: 200, completed: true }],
-    ['e', { percent: 0, positionMs: 0, completed: false }],
+    ['a', { percent: 0.4, positionMs: 400, completed: false, lastPlayedAt: 123 }],
+    ['b', { percent: 1, positionMs: 0, completed: true, lastPlayedAt: 123 }],
+    ['d', { percent: 0.2, positionMs: 200, completed: true, lastPlayedAt: 123 }],
+    ['e', { percent: 0, positionMs: 0, completed: false, lastPlayedAt: 123 }],
   ]);
 
   it('returns the original array for all', () => {

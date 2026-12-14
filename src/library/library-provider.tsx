@@ -136,7 +136,7 @@ export function LibraryProvider({
         const existing = await getAllVideos(db);
         if (cancelled) return;
         const removed = existing.filter((v) => !scannedIds.has(v.id)).map((v) => v.id);
-        await upsertVideos(db, scanned);
+        await upsertVideos(db, scanned, Date.now());
         if (removed.length) {
           await deleteVideosByIds(db, removed);
           await deleteProgressByIds(db, removed);

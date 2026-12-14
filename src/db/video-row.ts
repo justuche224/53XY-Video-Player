@@ -12,6 +12,7 @@ export interface VideoRow {
   thumb_uri: string | null;
   modified_at: number | null;
   created_at: number | null;
+  first_seen_at?: number;
 }
 
 export function toVideoRow(v: LibraryVideo): VideoRow {
@@ -42,5 +43,6 @@ export function fromVideoRow(r: VideoRow): LibraryVideo {
     thumbUri: r.thumb_uri,
     createdAt: r.created_at,
     modifiedAt: r.modified_at,
+    firstSeenAt: r.first_seen_at ?? 0,
   };
 }

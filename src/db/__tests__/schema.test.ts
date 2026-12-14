@@ -90,7 +90,6 @@ describe('schema migrations', () => {
   });
 
   it('migration 14 creates show_prefs and adds subtitle_user_set', () => {
-    expect(LATEST_VERSION).toBe(14);
     const migration = MIGRATIONS.find((m) => m.version === 14);
     expect(migration).toBeDefined();
     const sql = migration!.up.replace(/\s+/g, ' ');
@@ -114,6 +113,13 @@ describe('schema migrations', () => {
     }
     expect(sql).toContain(
       'ALTER TABLE watch_progress ADD COLUMN subtitle_user_set INTEGER NOT NULL DEFAULT 0',
+    );
+  });
+  it('migration 15 adds first_seen_at with an unknown timestamp by default', () => {
+    expect(LATEST_VERSION).toBe(15);
+    const migration = MIGRATIONS.find((m) => m.version === 15);
+    expect(migration?.up).toContain(
+      'ALTER TABLE videos ADD COLUMN first_seen_at INTEGER NOT NULL DEFAULT 0',
     );
   });
 });

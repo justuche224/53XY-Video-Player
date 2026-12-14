@@ -18,7 +18,7 @@ const vid = (id: string): LibraryVideo => ({
 const progressMap = (entries: Array<[string, boolean]>): ProgressMap => {
   const map: ProgressMap = new Map();
   for (const [id, completed] of entries) {
-    map.set(id, { positionMs: 0, percent: completed ? 1 : 0.4, completed });
+    map.set(id, { positionMs: 0, percent: completed ? 1 : 0.4, completed, lastPlayedAt: 123 });
   }
   return map;
 };
@@ -43,7 +43,7 @@ describe('groupWatched', () => {
   // its completed flag — the badge must follow the flag, not the bar.
   it('stays true for a completed item that is being re-watched', () => {
     const items = [vid('a')];
-    const map: ProgressMap = new Map([['a', { positionMs: 5000, percent: 0.02, completed: true }]]);
+    const map: ProgressMap = new Map([['a', { positionMs: 5000, percent: 0.02, completed: true, lastPlayedAt: 123 }]]);
     expect(groupWatched(items, map)).toBe(true);
   });
 

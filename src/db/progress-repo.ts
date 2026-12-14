@@ -10,6 +10,7 @@ export interface ProgressEntry {
    * deletes the row outright.
    */
   completed: boolean;
+  lastPlayedAt: number;
 }
 export type ProgressMap = Map<string, ProgressEntry>;
 
@@ -18,6 +19,7 @@ interface ProgressRow {
   position_ms: number;
   percent: number;
   completed: number;
+  last_played_at: number;
 }
 
 export async function getProgressForVideo(
@@ -25,7 +27,7 @@ export async function getProgressForVideo(
   videoId: string,
 ): Promise<ProgressEntry | null> {
   const r = await db.getFirstAsync<ProgressRow>(
-    'SELECT video_id, position_ms, percent, completed FROM watch_progress WHERE video_id = ?',
+    'SELECT video_id, position_ms, percent, completed, last_played_at FROM watch_progress WHERE video_id = ?',
     [videoId],
   );
   if (!r) return null;
@@ -33,12 +35,13 @@ export async function getProgressForVideo(
     positionMs: r.position_ms,
     percent: r.percent,
     completed: r.completed === 1,
+    lastPlayedAt: r.last_played_at,
   };
 }
 
 export async function getProgressMap(db: SQLiteDatabase): Promise<ProgressMap> {
   const rows = await db.getAllAsync<ProgressRow>(
-    'SELECT video_id, position_ms, percent, completed FROM watch_progress',
+    'SELECT video_id, position_ms, percent, completed, last_played_at FROM watch_progress',
   );
   const map: ProgressMap = new Map();
   for (const r of rows) {
@@ -46,6 +49,7 @@ export async function getProgressMap(db: SQLiteDatabase): Promise<ProgressMap> {
       positionMs: r.position_ms,
       percent: r.percent,
       completed: r.completed === 1,
+      lastPlayedAt: r.last_played_at,
     });
   }
   return map;

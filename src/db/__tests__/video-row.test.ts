@@ -32,7 +32,11 @@ describe('video-row mapping', () => {
     });
   });
 
-  it('round-trips back to LibraryVideo', () => {
-    expect(fromVideoRow(toVideoRow(sample))).toEqual(sample);
+  it('maps the timestamp from a stored row', () => {
+    expect(fromVideoRow({ ...toVideoRow(sample), first_seen_at: 123 }).firstSeenAt).toBe(123);
+  });
+
+  it('round-trips back to LibraryVideo with an unknown first-seen timestamp', () => {
+    expect(fromVideoRow(toVideoRow(sample))).toEqual({ ...sample, firstSeenAt: 0 });
   });
 });

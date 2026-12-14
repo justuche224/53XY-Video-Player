@@ -4,7 +4,7 @@ import type { ProgressMap } from '@/db/progress-repo';
 function progressMap(entries: Array<[string, boolean]>): ProgressMap {
   const map: ProgressMap = new Map();
   for (const [id, completed] of entries) {
-    map.set(id, { positionMs: 0, percent: completed ? 1 : 0.4, completed });
+    map.set(id, { positionMs: 0, percent: completed ? 1 : 0.4, completed, lastPlayedAt: 123 });
   }
   return map;
 }
@@ -28,7 +28,7 @@ describe('resolveWatchToggle', () => {
   // The completed flag is the single definition of watched now; a partially
   // watched item is "played" only once that flag is set at write time.
   it('follows the completed flag rather than the percent', () => {
-    const map: ProgressMap = new Map([['a', { positionMs: 10, percent: 0.02, completed: true }]]);
+    const map: ProgressMap = new Map([['a', { positionMs: 10, percent: 0.02, completed: true, lastPlayedAt: 123 }]]);
     expect(resolveWatchToggle(['a'], map)).toEqual({
       label: 'Mark as unplayed',
       markPlayed: false,
@@ -36,7 +36,7 @@ describe('resolveWatchToggle', () => {
   });
 
   it('treats a high percent without the flag as still unplayed', () => {
-    const map: ProgressMap = new Map([['a', { positionMs: 10, percent: 0.995, completed: false }]]);
+    const map: ProgressMap = new Map([['a', { positionMs: 10, percent: 0.995, completed: false, lastPlayedAt: 123 }]]);
     expect(resolveWatchToggle(['a'], map)).toEqual({
       label: 'Mark as played',
       markPlayed: true,

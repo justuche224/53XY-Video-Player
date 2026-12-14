@@ -492,12 +492,13 @@ export default function LibraryScreen() {
     const ids = selectedVideoIds;
     const markPlayed = watchToggle.markPlayed;
     try {
-      await setVideosPlayedState(db, ids, markPlayed, Date.now());
+      const nowMs = Date.now();
+      await setVideosPlayedState(db, ids, markPlayed, nowMs);
       setSelectedKeys(new Set());
       setProgress((prev) => {
         const next = new Map(prev);
         for (const id of ids) {
-          if (markPlayed) next.set(id, { percent: 1, positionMs: 0, completed: true });
+          if (markPlayed) next.set(id, { percent: 1, positionMs: 0, completed: true, lastPlayedAt: nowMs });
           else next.delete(id);
         }
         return next;

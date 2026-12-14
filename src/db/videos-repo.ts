@@ -3,15 +3,19 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import type { LibraryVideo } from '@/library/types';
 import { fromVideoRow, toVideoRow, type VideoRow } from './video-row';
 
-export async function upsertVideos(db: SQLiteDatabase, videos: LibraryVideo[]): Promise<void> {
+export async function upsertVideos(
+  db: SQLiteDatabase,
+  videos: LibraryVideo[],
+  nowMs: number,
+): Promise<void> {
   if (videos.length === 0) return;
   await db.withTransactionAsync(async () => {
     for (const video of videos) {
       const r = toVideoRow(video);
       await db.runAsync(
         `INSERT INTO videos
-           (id, uri, filename, duration_ms, size_bytes, width, height, folder, thumb_uri, modified_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           (id, uri, filename, duration_ms, size_bytes, width, height, folder, thumb_uri, modified_at, created_at, first_seen_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            uri = excluded.uri,
            filename = excluded.filename,
@@ -22,7 +26,7 @@ export async function upsertVideos(db: SQLiteDatabase, videos: LibraryVideo[]): 
            folder = excluded.folder,
            modified_at = excluded.modified_at,
            created_at = excluded.created_at`,
-        [r.id, r.uri, r.filename, r.duration_ms, r.size_bytes, r.width, r.height, r.folder, r.thumb_uri, r.modified_at, r.created_at],
+        [r.id, r.uri, r.filename, r.duration_ms, r.size_bytes, r.width, r.height, r.folder, r.thumb_uri, r.modified_at, r.created_at, nowMs],
       );
     }
   });

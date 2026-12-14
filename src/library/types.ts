@@ -9,6 +9,8 @@ export interface LibraryVideo {
   thumbUri: string | null;
   createdAt: number | null;
   modifiedAt: number | null;
+  /** First scan timestamp in milliseconds. Absent or zero means unknown. */
+  firstSeenAt?: number;
 }
 
 export interface EpisodeInfo {

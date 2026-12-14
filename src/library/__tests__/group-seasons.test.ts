@@ -70,9 +70,9 @@ describe('buildSeasonRows', () => {
 
   it('counts completed flags even when a season is collapsed or an episode is being rewatched', () => {
     const progress: ProgressMap = new Map([
-      [s1e1.id, { completed: true, percent: 0.2, positionMs: 100 }],
-      [s1e2.id, { completed: false, percent: 0.99, positionMs: 900 }],
-      [s2e1.id, { completed: true, percent: 1, positionMs: 0 }],
+      [s1e1.id, { completed: true, percent: 0.2, positionMs: 100, lastPlayedAt: 123 }],
+      [s1e2.id, { completed: false, percent: 0.99, positionMs: 900, lastPlayedAt: 123 }],
+      [s2e1.id, { completed: true, percent: 1, positionMs: 0, lastPlayedAt: 123 }],
     ]);
     const headers = buildSeasonRows([s1e1, s1e2, s2e1, extra], progress, new Set([1]))
       .filter((row) => row.kind === 'header');

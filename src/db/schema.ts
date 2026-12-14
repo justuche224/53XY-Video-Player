@@ -166,6 +166,10 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE watch_progress ADD COLUMN subtitle_user_set INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  {
+    version: 15,
+    up: `ALTER TABLE videos ADD COLUMN first_seen_at INTEGER NOT NULL DEFAULT 0;`,
+  },
 ];
 
-export const LATEST_VERSION = 14;
+export const LATEST_VERSION = 15;
