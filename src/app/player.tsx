@@ -83,6 +83,8 @@ import { TopBar } from '@/components/player/top-bar';
 import { CenterControls } from '@/components/player/center-controls';
 import { BottomBar } from '@/components/player/bottom-bar';
 import { ResumeSnackbar } from '@/components/player/resume-snackbar';
+import { AudioNotice } from '@/components/player/audio-notice';
+import { audioNotice, isAudioTrackSupported } from '@/player/audio-support';
 import { TracksSheet } from '@/components/player/tracks-sheet';
 import { LockOverlay } from '@/components/player/lock-overlay';
 import { AutoplayCard } from '@/components/player/autoplay-card';
@@ -120,6 +122,10 @@ const VERTICAL_GAIN = 2;
 
 // Minimum gap between A–B loop-back seeks (see checkAbLoop).
 const AB_LOOP_SEEK_COOLDOWN_MS = 350;
+
+// How long the unsupported-audio fallback notice waits for the playing track
+// to be reported before deciding without it.
+const AUDIO_NOTICE_WAIT_MS = 1500;
 
 interface PendingCreditsNudge {
   showKey: string;
@@ -307,6 +313,12 @@ export default function PlayerScreen() {
   const [audioTracks, setAudioTracks] = useState<AudioTrack[]>([]);
   const [activeSubtitle, setActiveSubtitle] = useState<SubtitleTrack | null>(null);
   const [activeAudio, setActiveAudio] = useState<AudioTrack | null>(null);
+  // The "no playable audio" banner, tagged with the video it belongs to so a
+  // stale one can never show over the next video.
+  const [audioBanner, setAudioBanner] = useState<{ videoId: string; message: string } | null>(null);
+  // The videoId the audio notice was last decided for: once per opened video,
+  // however often the track-list event repeats.
+  const audioNoticeForRef = useRef<string | null>(null);
   const [tracksSheetVisible, setTracksSheetVisible] = useState(false);
   const [showSheetVisible, setShowSheetVisible] = useState(false);
 
@@ -856,6 +868,51 @@ export default function PlayerScreen() {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
   }, []);
 
+  // ── Unsupported-audio notice ─────────────────────────────────────────────
+  // Decided once per opened video. Runs only when the track list, the playing
+  // track or the video changes — never per timeUpdate.
+  useEffect(() => {
+    if (audioNoticeForRef.current === videoId || audioTracks.length === 0) return;
+
+    function decide(playingId: string | null | undefined) {
+      audioNoticeForRef.current = videoId;
+      const notice = audioNotice(audioTracks, playingId);
+      if (!notice) return;
+      if (notice.kind === 'fallback') showToast(notice.message);
+      else setAudioBanner({ videoId, message: notice.message });
+    }
+
+    // Supported lead track (the normal case, and every build without the
+    // support flag) or no supported track at all: the list alone decides.
+    const fromList = audioNotice(audioTracks, null);
+    if (fromList === null || fromList.kind === 'none') {
+      decide(null);
+      return;
+    }
+
+    // A fallback names the playing track, so wait for it: the event, else the
+    // getter (the event may have fired before this list arrived).
+    function readPlayingId(): string | null | undefined {
+      let id: string | null | undefined = activeAudio?.id;
+      if (id == null) {
+        ignoreIfReleased(() => {
+          id = player.audioTrack?.id;
+        }, 'audioNoticePlaying');
+      }
+      return id;
+    }
+    const playingId = readPlayingId();
+    if (playingId != null) {
+      decide(playingId);
+      return;
+    }
+    // Nothing reported as playing yet. Don't wait forever: after a short
+    // grace period decide with whatever is known, and audioNotice falls back
+    // to naming the first supported track (what ExoPlayer would pick).
+    const timer = setTimeout(() => decide(readPlayingId()), AUDIO_NOTICE_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [audioTracks, activeAudio, videoId, player, showToast]);
+
   // Surface external-subtitle loader errors (e.g. "Could not read Movie.srt")
   // through the same toast the rest of the player uses. Routed through
   // showToast (not a bare setToast) so it arms the same 3s clear timer as
@@ -1229,7 +1286,9 @@ export default function PlayerScreen() {
         .then((prefs) => {
           if (cancelled || userSelectedAudioRef.current || !prefs.audio) return;
           const track = matchTrack(tracks, prefs.audio);
-          if (!track) return;
+          // An unplayable remembered track would mean silence: leave the
+          // player's own choice instead.
+          if (!track || !isAudioTrackSupported(track)) return;
           ignoreIfReleased(() => {
             const active = player.audioTrack;
             if (active && (track.id !== undefined
@@ -1809,6 +1868,7 @@ export default function PlayerScreen() {
     setAudioTracks([]);
     setActiveSubtitle(null);
     setActiveAudio(null);
+    setAudioBanner(null);
     setZoomHud(null);
     countdownSourceRef.current = null;
     creditsCancelledRef.current = false;
@@ -2098,6 +2158,16 @@ export default function PlayerScreen() {
               </View>
             )}
 
+            {/* No-playable-audio banner: same placement rationale as the
+                autoplay card (gesture-arena relation for its close control,
+                persistent while chrome auto-hides). Inside the unlocked,
+                non-PiP branch, so it hides while locked or in PiP. */}
+            {audioBanner && audioBanner.videoId === videoId && (
+              <View style={styles.audioNoticeContainer} pointerEvents="box-none">
+                <AudioNotice message={audioBanner.message} onDismiss={() => setAudioBanner(null)} />
+              </View>
+            )}
+
             {/* Subtitle delay bar: same placement rationale as the autoplay
                 card above — inside PlayerGestures so its slider and nudge
                 buttons get the gesture-arena relation (blocksExternalGesture),
@@ -2257,6 +2327,14 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: '#fff',
+  },
+  audioNoticeContainer: {
+    position: 'absolute',
+    // Below the top bar, so the chrome's back button stays reachable.
+    top: 72,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
   },
   snackbarContainer: {
     position: 'absolute',

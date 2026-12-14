@@ -13,6 +13,7 @@ import {
 } from '@/player/audio-boost';
 import { ignoreIfReleased } from '@/player/released-object';
 import { disambiguateLabels } from '@/player/disambiguate-labels';
+import { unsupportedSuffix } from '@/player/audio-support';
 import { formatDelay } from '@/subtitles/format-delay';
 import type { UseSubtitles } from '@/subtitles/use-subtitles';
 
@@ -173,21 +174,27 @@ export function TracksSheet({
                 )}
 
                 {hasAudioTracks &&
-                  audioTracks.map((track, i) => (
-                    <TrackRow
-                      key={track.id ?? `audio-${i}`}
-                      label={audioLabels[i]}
-                      isActive={
-                        activeAudio !== null &&
-                        (track.id !== undefined
-                          ? track.id === activeAudio.id
-                          : track.language === activeAudio.language)
-                      }
-                      onPress={() => handleSelectAudio(track, i)}
-                      colors={colors}
-                      spacing={spacing}
-                    />
-                  ))}
+                  audioTracks.map((track, i) => {
+                    // A track no renderer can play is shown, named, and inert:
+                    // no onPress, so a tap neither selects it nor closes the sheet.
+                    const suffix = unsupportedSuffix(track);
+                    return (
+                      <TrackRow
+                        key={track.id ?? `audio-${i}`}
+                        label={suffix ? audioLabels[i] + suffix : audioLabels[i]}
+                        isActive={
+                          activeAudio !== null &&
+                          (track.id !== undefined
+                            ? track.id === activeAudio.id
+                            : track.language === activeAudio.language)
+                        }
+                        disabled={suffix !== null}
+                        onPress={suffix ? undefined : () => handleSelectAudio(track, i)}
+                        colors={colors}
+                        spacing={spacing}
+                      />
+                    );
+                  })}
               </>
             )}
 
@@ -413,19 +420,26 @@ export function TracksSheet({
 function TrackRow({
   label,
   isActive,
+  disabled,
   onPress,
   colors,
   spacing,
 }: {
   label: string;
   isActive?: boolean;
+  /** Dimmed and announced as disabled; pair with no onPress. */
+  disabled?: boolean;
   /** Omit for a display-only row: it renders as a plain View, so it neither
       scales under a finger nor advertises a tap that does nothing. */
   onPress?: () => void;
   colors: Record<string, string>;
   spacing: { xs: number; sm: number; md: number; lg: number; xl: number; xxl: number };
 }) {
-  const rowStyle = [styles.trackRow, { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm }];
+  const rowStyle = [
+    styles.trackRow,
+    { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
+    disabled && styles.disabledRow,
+  ];
   const content = (
     <>
       <Text
@@ -446,7 +460,13 @@ function TrackRow({
     </>
   );
 
-  if (!onPress) return <View style={rowStyle}>{content}</View>;
+  if (!onPress) {
+    return (
+      <View style={rowStyle} accessibilityState={disabled ? { disabled: true } : undefined}>
+        {content}
+      </View>
+    );
+  }
   return (
     <PressableScale onPress={onPress} style={rowStyle}>
       {content}
@@ -482,6 +502,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     minHeight: 44,
+  },
+  disabledRow: {
+    opacity: 0.38,
   },
   trackLabel: {
     fontSize: 15,
