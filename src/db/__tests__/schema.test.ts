@@ -88,4 +88,32 @@ describe('schema migrations', () => {
       'ALTER TABLE watch_progress ADD COLUMN embedded_subtitle_id TEXT',
     );
   });
+
+  it('migration 14 creates show_prefs and adds subtitle_user_set', () => {
+    expect(LATEST_VERSION).toBe(14);
+    const migration = MIGRATIONS.find((m) => m.version === 14);
+    expect(migration).toBeDefined();
+    const sql = migration!.up.replace(/\s+/g, ' ');
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS show_prefs');
+    for (const column of [
+      'show_key TEXT PRIMARY KEY NOT NULL',
+      'intro_sec INTEGER',
+      'credits_sec INTEGER',
+      'rate REAL',
+      'audio_language TEXT',
+      'audio_name TEXT',
+      'audio_index INTEGER',
+      'subtitle_language TEXT',
+      'subtitle_name TEXT',
+      'subtitle_index INTEGER',
+      'display_mode TEXT',
+      'credits_nudges INTEGER NOT NULL DEFAULT 0',
+      'updated_at INTEGER NOT NULL',
+    ]) {
+      expect(sql).toContain(column);
+    }
+    expect(sql).toContain(
+      'ALTER TABLE watch_progress ADD COLUMN subtitle_user_set INTEGER NOT NULL DEFAULT 0',
+    );
+  });
 });

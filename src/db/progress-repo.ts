@@ -240,20 +240,36 @@ export async function getEmbeddedSubtitleId(
   return row?.embedded_subtitle_id ?? null;
 }
 
-// Same upsert shape as setDisplayMode / setSubtitlePrefs: a fresh video may
-// have no progress row yet. ON CONFLICT names only the embedded column so
-// progress writes and subtitle writes stay independent.
+export async function getEmbeddedSubtitleChoice(
+  db: SQLiteDatabase,
+  videoId: string,
+): Promise<{ id: string | null; userSet: boolean }> {
+  const row = await db.getFirstAsync<{
+    embedded_subtitle_id: string | null;
+    subtitle_user_set: number;
+  }>(
+    'SELECT embedded_subtitle_id, subtitle_user_set FROM watch_progress WHERE video_id = ?',
+    [videoId],
+  );
+  return { id: row?.embedded_subtitle_id ?? null, userSet: row?.subtitle_user_set === 1 };
+}
+
+// Keep the embedded choice and its provenance together in a single upsert.
 export async function setEmbeddedSubtitleId(
   db: SQLiteDatabase,
   videoId: string,
   trackId: string | null,
   nowMs: number,
+  userSet = false,
 ): Promise<void> {
   await db.runAsync(
-    `INSERT INTO watch_progress (video_id, position_ms, percent, completed, last_played_at, embedded_subtitle_id)
-     VALUES (?, 0, 0, 0, ?, ?)
+    `INSERT INTO watch_progress (
+       video_id, position_ms, percent, completed, last_played_at, embedded_subtitle_id, subtitle_user_set
+     )
+     VALUES (?, 0, 0, 0, ?, ?, ?)
      ON CONFLICT(video_id) DO UPDATE SET
-       embedded_subtitle_id = excluded.embedded_subtitle_id`,
-    [videoId, nowMs, trackId],
+       embedded_subtitle_id = excluded.embedded_subtitle_id,
+       subtitle_user_set = excluded.subtitle_user_set`,
+    [videoId, nowMs, trackId, userSet ? 1 : 0],
   );
 }

@@ -144,6 +144,28 @@ export const MIGRATIONS: Migration[] = [
     version: 13,
     up: `CREATE INDEX IF NOT EXISTS idx_pi_video ON playlist_items(video_id);`,
   },
+  {
+    version: 14,
+    up: `
+      CREATE TABLE IF NOT EXISTS show_prefs (
+        show_key          TEXT PRIMARY KEY NOT NULL,
+        intro_sec         INTEGER,   -- NULL = use global; 0 = off for this show
+        credits_sec       INTEGER,   -- seconds before the end where credits start
+        rate              REAL,
+        audio_language    TEXT,
+        audio_name        TEXT,
+        audio_index       INTEGER,
+        subtitle_language TEXT,      -- language code, or '__off__'
+        subtitle_name     TEXT,
+        subtitle_index    INTEGER,
+        display_mode      TEXT,
+        credits_nudges    INTEGER NOT NULL DEFAULT 0,
+        updated_at        INTEGER NOT NULL
+      );
+
+      ALTER TABLE watch_progress ADD COLUMN subtitle_user_set INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];
 
-export const LATEST_VERSION = 13;
+export const LATEST_VERSION = 14;

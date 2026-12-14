@@ -1,4 +1,12 @@
-import { getSubtitlePrefs, setSubtitlePrefs, setSubtitleDelay, upsertProgress, getEmbeddedSubtitleId, setEmbeddedSubtitleId } from '../progress-repo';
+import {
+  getEmbeddedSubtitleChoice,
+  getEmbeddedSubtitleId,
+  getSubtitlePrefs,
+  setEmbeddedSubtitleId,
+  setSubtitleDelay,
+  setSubtitlePrefs,
+  upsertProgress,
+} from '../progress-repo';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 function makeFakeDb() {
@@ -76,21 +84,41 @@ describe('getEmbeddedSubtitleId', () => {
   });
 });
 
+describe('getEmbeddedSubtitleChoice', () => {
+  it('returns the embedded subtitle id and whether the user set it', async () => {
+    const { db, setFirstResult } = makeFakeDb();
+    setFirstResult({ embedded_subtitle_id: 't2', subtitle_user_set: 1 });
+    expect(await getEmbeddedSubtitleChoice(db, 'v1')).toEqual({ id: 't2', userSet: true });
+  });
+
+  it('defaults to no subtitle choice for a missing row', async () => {
+    const { db } = makeFakeDb();
+    expect(await getEmbeddedSubtitleChoice(db, 'v1')).toEqual({ id: null, userSet: false });
+  });
+});
+
 describe('setEmbeddedSubtitleId', () => {
-  it('upserts only embedded_subtitle_id, never subtitle columns', async () => {
+  it('upserts the embedded subtitle choice with userSet false by default', async () => {
     const { db, calls } = makeFakeDb();
-    await setEmbeddedSubtitleId(db, 'v1', 'sub-track-2', 123);
+    await setEmbeddedSubtitleId(db, 'v1', 't2', 9);
     expect(calls[0].sql).toContain('INSERT INTO watch_progress');
     expect(calls[0].sql).toContain('embedded_subtitle_id = excluded.embedded_subtitle_id');
     expect(calls[0].sql).not.toContain('subtitle_uri');
     expect(calls[0].sql).not.toContain('subtitle_delay_ms');
-    expect(calls[0].params).toEqual(['v1', 123, 'sub-track-2']);
+    expect(calls[0].sql).toContain('subtitle_user_set = excluded.subtitle_user_set');
+    expect(calls[0].params).toEqual(['v1', 9, 't2', 0]);
+  });
+
+  it('stores userSet true for a user-selected embedded subtitle', async () => {
+    const { db, calls } = makeFakeDb();
+    await setEmbeddedSubtitleId(db, 'v1', 't2', 9, true);
+    expect(calls[0].params).toEqual(['v1', 9, 't2', 1]);
   });
 
   it('writes NULL to clear the embedded subtitle selection', async () => {
     const { db, calls } = makeFakeDb();
     await setEmbeddedSubtitleId(db, 'v1', null, 123);
-    expect(calls[0].params).toEqual(['v1', 123, null]);
+    expect(calls[0].params).toEqual(['v1', 123, null, 0]);
   });
 });
 
@@ -109,5 +137,6 @@ describe('upsertProgress', () => {
     expect(calls[0].sql).not.toContain('subtitle_uri');
     expect(calls[0].sql).not.toContain('subtitle_delay_ms');
     expect(calls[0].sql).not.toContain('embedded_subtitle_id');
+    expect(calls[0].sql).not.toContain('subtitle_user_set');
   });
 });
