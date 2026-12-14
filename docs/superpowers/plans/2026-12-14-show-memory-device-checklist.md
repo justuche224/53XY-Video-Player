@@ -37,3 +37,25 @@ Run these checks on an Android device.
 - [ ] Group screen: settings button placement over the hero in light and dark; hidden in selection mode; absent for folder groups and single-item groups; values are fresh after returning from the player.
 - [ ] An episode set to Fit keeps Fit when the show remembers another picture mode.
 - [ ] Nudge: tap Next past 90%; it queues behind the resume snackbar; Set works; it stops after two ignores; swiping it away does not scrub or toggle controls; rotate while it or the next-episode card is showing.
+
+## Device run, 2026-12-14 (Galaxy S22, Android 16, dev build, driven over adb)
+
+Synthetic 11-minute test shows were used. Passed:
+
+- Episode 2 opened cold with the show's speed, Japanese audio and subtitles off, plus the one-time toast.
+- A movie afterwards played at 1×, default audio, with no show button.
+- A second show opened at 1× and did not inherit the first show's speed.
+- Credits mark: card appears at the mark with playback continuing; the countdown advances and marks the episode watched.
+- Cancel removes the card; it stays away after seeking back across the mark; the real end still shows the card and advances (also across a season boundary).
+- Resuming past the mark shows no card; after Restart the card can appear again.
+- Pause during the countdown hides the card and does not advance; resume restarts it at 5.
+- Opening the tracks sheet during the countdown holds the advance; the card restarts at 5 after closing.
+- Last episode of the show shows no card.
+- Previous after a credits advance starts the earlier episode at 0.
+- Sidecar .srt show: external Off is remembered on the next episode with no flash of subtitles.
+- Next past 90% on a show with no mark shows the nudge on the next episode.
+- Show sheet: lists remembered values; Android back closes it and stays in the player. The group settings button is absent in selection mode.
+
+Not run (need hands on the phone, special files, or a settings change): gesture sweep (double-tap, boost, pinch), a mark under 5 seconds, autoplay off, sleep timers, A–B loop, lock or background during the countdown, PiP, a moment's "Play from here", cold-start deep link, History after an advance, a mixed queue, "Remember speed" off, untagged or same-language tracks, a picked subtitle file, upgrade from a v13 database with embedded subtitles off, landscape, Reset all, light theme, Fit per episode, the nudge's Set action and its two-ignore limit.
+
+Observations: the applied toast sits over the left end of the seek bar; the toast did not name the speed when the speed was already in effect; no toast was seen on the sidecar show's second episode.
