@@ -7,7 +7,7 @@ import * as Haptics from 'expo-haptics';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { StatusBar } from 'expo-status-bar';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import type { SubtitleTrack, AudioTrack, TimeUpdateEventPayload } from 'expo-video';
+import type { SubtitleTrack, AudioTrack, TimeUpdateEventPayload, VideoPlayer } from 'expo-video';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, PixelRatio, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
@@ -18,12 +18,13 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-na
 import {
   EMBEDDED_SUBTITLE_OFF,
   getDisplayMode,
-  getEmbeddedSubtitleId,
+  getEmbeddedSubtitleChoice,
   getProgressForVideo,
   setDisplayMode,
   setEmbeddedSubtitleId,
   upsertProgress,
 } from '@/db/progress-repo';
+import { EMPTY_SHOW_PREFS, getShowPrefs } from '@/db/show-prefs-repo';
 import { getMomentsForVideo } from '@/db/moments-repo';
 import { buildProgress, shouldWrite } from '@/player/progress-writer';
 import { abLoopFractions, advanceAbLoop, loopBackTarget, type AbLoopState } from '@/player/ab-loop';
@@ -45,7 +46,10 @@ import { usePictureInPicture } from '@/player/use-pip';
 import { useAutoplayNext } from '@/player/use-autoplay-next';
 import { shouldShowSkipIntro } from '@/player/player-prefs';
 import { usePlayerPrefs } from '@/player/use-player-prefs';
-import { resolveDisplayMode, resolveIntroSec, resolveRate, resolveShowKey } from '@/player/show-prefs';
+import {
+  appliedSummary, decideEmbeddedSubtitle, matchTrack, resolveDisplayMode,
+  resolveIntroSec, resolveRate, resolveShowKey, toTrackMemory,
+} from '@/player/show-prefs';
 import { useShowPrefs } from '@/player/use-show-prefs';
 import { usePreviewStrip } from '@/player/use-preview-strip';
 import { shouldAutoplayNext, AUTOPLAY_COUNTDOWN_SEC } from '@/player/autoplay-next';
@@ -291,6 +295,8 @@ export default function PlayerScreen() {
     videoId: canPersist ? videoId : undefined,
     videoUri: uri,
     embeddedActive: activeSubtitle !== null,
+    suppressAutoLoad: showPrefs.loadedKey === showKey && showPrefs.prefs.subtitle === 'off',
+    deferAutoLoad: showKey !== null && loadedKey !== showKey,
   });
   const [delayBarVisible, setDelayBarVisible] = useState(false);
   const [subtitleSearchVisible, setSubtitleSearchVisible] = useState(false);
@@ -374,6 +380,7 @@ export default function PlayerScreen() {
   // ── Resume snackbar state ────────────────────────────────────────────────
   const [snackbarVisible, setSnackbarVisible] = useState(false);
   const [resumePositionSec, setResumePositionSec] = useState(0);
+  const [resumeCheckedPlayer, setResumeCheckedPlayer] = useState<VideoPlayer | null>(null);
 
   // ── Binge state: autoplay-next countdown + sleep timer + toast ──────────
   const { autoplayNext } = useAutoplayNext();
@@ -471,12 +478,16 @@ export default function PlayerScreen() {
     if (Number.isFinite(startAtMs) && startAtMs >= 0) {
       player.currentTime = startAtMs / 1000;
       lastPositionSecRef.current = startAtMs / 1000;
+      setResumeCheckedPlayer(player);
       honoredStartForRef.current = videoId;
       router.setParams({ startMs: '' });
       return;
     }
 
-    if (!canPersistRef.current) return;
+    if (!canPersistRef.current) {
+      setResumeCheckedPlayer(player);
+      return;
+    }
     let cancelled = false;
     (async () => {
       try {
@@ -490,6 +501,8 @@ export default function PlayerScreen() {
         }
       } catch {
         // Progress lookup failed — playback already started; nothing to resume.
+      } finally {
+        if (!cancelled) setResumeCheckedPlayer(player);
       }
     })();
     return () => {
@@ -913,17 +926,63 @@ export default function PlayerScreen() {
   }, []);
 
   // ── Track availability events ────────────────────────────────────────────
-  // Tracks whether the initial auto-select/restore has completed for the
-  // current player so programmatic restoration doesn't overwrite the DB.
-  const subtitleRestoredRef = useRef(false);
+  const showKeyRef = useRef(showKey);
+  showKeyRef.current = showKey;
   const subtitleRestoreStartedRef = useRef(false);
+  const audioRestoreStartedRef = useRef(false);
+  const userSelectedSubtitleRef = useRef(false);
+  const userSelectedAudioRef = useRef(false);
+  const appliedToastShownRef = useRef(false);
+  const [appliedTracks, setAppliedTracks] = useState<{
+    player: VideoPlayer;
+    key: string;
+    audioLabel: string | null;
+    subtitle: string | null;
+  } | null>(null);
+
+  function onUserSelectSubtitle(track: SubtitleTrack | null, index: number) {
+    userSelectedSubtitleRef.current = true;
+    if (canPersist) {
+      setEmbeddedSubtitleId(db, videoId, track?.id ?? EMBEDDED_SUBTITLE_OFF, Date.now(), true)
+        .catch(() => {});
+    }
+    patchShow({ subtitle: track ? toTrackMemory(track, index) : 'off' });
+  }
+
+  function onUserSelectAudio(track: AudioTrack, index: number) {
+    userSelectedAudioRef.current = true;
+    patchShow({ audio: toTrackMemory(track, index) });
+  }
+
+  function onUserPickExternal() {
+    userSelectedSubtitleRef.current = true;
+    if (showPrefs.prefs.subtitle === 'off') patchShow({ subtitle: null });
+  }
 
   useEffect(() => {
-    // Reset per-player: a next/prev switch recreates the player and needs a
-    // fresh restore cycle.
+    // Next/prev recreates the player and starts a fresh restore.
     let cancelled = false;
-    subtitleRestoredRef.current = false;
     subtitleRestoreStartedRef.current = false;
+    audioRestoreStartedRef.current = false;
+    userSelectedSubtitleRef.current = false;
+    userSelectedAudioRef.current = false;
+    // undefined means the track restore is pending, null means no show value applied.
+    let audioLabel: string | null | undefined;
+    let subtitle: string | null | undefined;
+
+    function publishAppliedTracks() {
+      const key = showKeyRef.current;
+      if (!cancelled && key && audioLabel !== undefined && subtitle !== undefined) {
+        setAppliedTracks({ player, key, audioLabel, subtitle });
+      }
+    }
+
+    const sourceSub = player.addListener('sourceLoad', (payload) => {
+      // Expo does not emit an availability change for an empty track list.
+      if (payload.availableAudioTracks.length === 0) audioLabel = null;
+      if (payload.availableSubtitleTracks.length === 0) subtitle = null;
+      publishAppliedTracks();
+    });
 
     const sub1 = player.addListener('availableSubtitleTracksChange', (payload) => {
       const tracks = payload.availableSubtitleTracks;
@@ -932,50 +991,78 @@ export default function PlayerScreen() {
       if (tracks.length === 0 || subtitleRestoreStartedRef.current) return;
       subtitleRestoreStartedRef.current = true;
 
-      // Restore saved choice, or fall back to first track.
-      const preference = canPersistRef.current
-        ? getEmbeddedSubtitleId(db, currentVideoIdRef.current)
-        : Promise.resolve(null);
-      preference
-        .then((savedId) => {
-          if (cancelled) return;
+      const key = showKeyRef.current;
+      const id = currentVideoIdRef.current;
+      Promise.all([
+        canPersistRef.current ? getEmbeddedSubtitleChoice(db, id) : { id: null, userSet: false },
+        key ? getShowPrefs(db, key) : EMPTY_SHOW_PREFS,
+      ])
+        .then(([videoChoice, prefs]) => {
+          if (cancelled || userSelectedSubtitleRef.current) return;
+          const decision = decideEmbeddedSubtitle(tracks, videoChoice, prefs);
+          const perVideoWins = videoChoice.userSet &&
+            decideEmbeddedSubtitle(tracks, videoChoice, EMPTY_SHOW_PREFS).kind !== 'default';
           ignoreIfReleased(() => {
-            if (savedId === EMBEDDED_SUBTITLE_OFF) {
+            if (decision.kind === 'off') {
               player.subtitleTrack = null;
-            } else if (savedId !== null) {
-              const match = tracks.find((t) => t.id === savedId) ?? tracks[0];
-              player.subtitleTrack = match;
+              if (!perVideoWins && prefs.subtitle === 'off') subtitle = 'off';
             } else {
-              // No saved preference — auto-select first track.
-              player.subtitleTrack = tracks[0];
+              const track = decision.kind === 'track'
+                ? tracks.find((item) => item.id === decision.id) ?? tracks[0]
+                : tracks[0];
+              player.subtitleTrack = track;
+              if (!perVideoWins && prefs.subtitle && prefs.subtitle !== 'off' &&
+                  track !== tracks[0] && matchTrack(tracks, prefs.subtitle) === track) {
+                subtitle = track.label || track.language || track.name || null;
+              }
             }
           }, 'restoreEmbeddedSubtitle');
-          subtitleRestoredRef.current = true;
         })
         .catch(() => {
-          if (cancelled) return;
+          if (cancelled || userSelectedSubtitleRef.current) return;
           // DB error — still auto-select so the user sees subtitles.
           ignoreIfReleased(() => {
             player.subtitleTrack = tracks[0];
           }, 'restoreEmbeddedSubtitleFallback');
-          subtitleRestoredRef.current = true;
+        })
+        .finally(() => {
+          subtitle ??= null;
+          publishAppliedTracks();
         });
     });
+
     const sub2 = player.addListener('availableAudioTracksChange', (payload) => {
-      setAudioTracks(payload.availableAudioTracks);
+      const tracks = payload.availableAudioTracks;
+      setAudioTracks(tracks);
+
+      const key = showKeyRef.current;
+      if (!key || tracks.length === 0 || audioRestoreStartedRef.current) return;
+      audioRestoreStartedRef.current = true;
+
+      getShowPrefs(db, key)
+        .then((prefs) => {
+          if (cancelled || userSelectedAudioRef.current || !prefs.audio) return;
+          const track = matchTrack(tracks, prefs.audio);
+          if (!track) return;
+          ignoreIfReleased(() => {
+            const active = player.audioTrack;
+            if (active && (track.id !== undefined
+              ? active.id === track.id
+              : active.language === track.language && active.name === track.name && active.label === track.label)) {
+              return;
+            }
+            player.audioTrack = track;
+            audioLabel = track.label || track.language || track.name || null;
+          }, 'restoreAudio');
+        })
+        .catch(() => {})
+        .finally(() => {
+          audioLabel ??= null;
+          publishAppliedTracks();
+        });
     });
     const sub3 = player.addListener('subtitleTrackChange', (payload) => {
       setActiveSubtitle(payload.subtitleTrack);
-
-      // Persist every user-driven change so the choice survives a close/reopen.
-      if (subtitleRestoredRef.current && canPersistRef.current) {
-        setEmbeddedSubtitleId(
-          db,
-          currentVideoIdRef.current,
-          payload.subtitleTrack?.id ?? EMBEDDED_SUBTITLE_OFF,
-          Date.now(),
-        ).catch(() => {});
-      }
     });
     const sub4 = player.addListener('audioTrackChange', (payload) => {
       setActiveAudio(payload.audioTrack);
@@ -983,6 +1070,7 @@ export default function PlayerScreen() {
 
     return () => {
       cancelled = true;
+      sourceSub.remove();
       sub1.remove();
       sub2.remove();
       sub3.remove();
@@ -990,6 +1078,22 @@ export default function PlayerScreen() {
     };
   }, [player, db]);
 
+  useEffect(() => {
+    if (appliedToastShownRef.current || !showTitle || loadedKey !== showKey ||
+        resumeCheckedPlayer !== player || snackbarVisible ||
+        appliedTracks?.player !== player || appliedTracks.key !== showKey) return;
+    const summary = appliedSummary(showTitle, {
+      rate: showRateAppliedRef.current && showPrefs.prefs.rate === rate ? rate : null,
+      audioLabel: appliedTracks.audioLabel,
+      subtitle: subtitles.active ? null : appliedTracks.subtitle,
+    });
+    if (!summary) return;
+    appliedToastShownRef.current = true;
+    showToast(summary);
+  }, [
+    appliedTracks, loadedKey, player, rate, resumeCheckedPlayer, showKey, showPrefs.prefs.rate,
+    showTitle, showToast, snackbarVisible, subtitles.active,
+  ]);
 
   // ── Orientation lifecycle ─────────────────────────────────────────────────
   useFocusEffect(
@@ -1752,6 +1856,9 @@ export default function PlayerScreen() {
               activeSubtitle={activeSubtitle}
               activeAudio={activeAudio}
               subtitles={subtitles}
+              onUserSelectSubtitle={onUserSelectSubtitle}
+              onUserSelectAudio={onUserSelectAudio}
+              onUserPickExternal={onUserPickExternal}
               onAdjustDelay={() => setDelayBarVisible(true)}
               onSearchSubtitles={openSubtitleSearch}
               audioBoostMb={audioBoost.gainMb}

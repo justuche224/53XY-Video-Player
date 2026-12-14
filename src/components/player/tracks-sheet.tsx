@@ -11,6 +11,7 @@ import {
   formatAudioBoost,
   type AudioBoostGainMb,
 } from '@/player/audio-boost';
+import { ignoreIfReleased } from '@/player/released-object';
 import { disambiguateLabels } from '@/player/disambiguate-labels';
 import { formatDelay } from '@/subtitles/format-delay';
 import type { UseSubtitles } from '@/subtitles/use-subtitles';
@@ -26,6 +27,9 @@ interface TracksSheetProps {
   onSearchSubtitles?: () => void;
   audioBoostMb?: AudioBoostGainMb;
   onSelectAudioBoost?: (gainMb: AudioBoostGainMb) => void;
+  onUserSelectSubtitle: (track: SubtitleTrack | null, index: number) => void;
+  onUserSelectAudio: (track: AudioTrack, index: number) => void;
+  onUserPickExternal: () => void;
   onClose: () => void;
 }
 
@@ -40,18 +44,27 @@ export function TracksSheet({
   onSearchSubtitles,
   audioBoostMb,
   onSelectAudioBoost,
+  onUserSelectSubtitle,
+  onUserSelectAudio,
+  onUserPickExternal,
   onClose,
 }: TracksSheetProps) {
   const { colors, spacing, radius } = useTheme();
 
-  function handleSelectSubtitle(track: SubtitleTrack | null) {
+  function handleSelectSubtitle(track: SubtitleTrack | null, index: number) {
     if (track !== null) subtitles.clearSubtitle();
-    player.subtitleTrack = track;
+    ignoreIfReleased(() => {
+      player.subtitleTrack = track;
+      onUserSelectSubtitle(track, index);
+    }, 'selectSubtitle');
     onClose();
   }
 
-  function handleSelectAudio(track: AudioTrack) {
-    player.audioTrack = track;
+  function handleSelectAudio(track: AudioTrack, index: number) {
+    ignoreIfReleased(() => {
+      player.audioTrack = track;
+      onUserSelectAudio(track, index);
+    }, 'selectAudio');
     onClose();
   }
 
@@ -170,7 +183,7 @@ export function TracksSheet({
                           ? track.id === activeAudio.id
                           : track.language === activeAudio.language)
                       }
-                      onPress={() => handleSelectAudio(track)}
+                      onPress={() => handleSelectAudio(track, i)}
                       colors={colors}
                       spacing={spacing}
                     />
@@ -224,7 +237,7 @@ export function TracksSheet({
                   subtitles.active.relativePath === candidate.relativePath
                 }
                 onPress={() => {
-                  void subtitles.selectCandidate(candidate);
+                  void subtitles.selectCandidate(candidate, onUserPickExternal);
                   onClose();
                 }}
                 colors={colors}
@@ -249,7 +262,7 @@ export function TracksSheet({
               label="Load from file…"
               isActive={false}
               onPress={() => {
-                void subtitles.pickFromFile();
+                void subtitles.pickFromFile(onUserPickExternal);
                 onClose();
               }}
               colors={colors}
@@ -365,7 +378,7 @@ export function TracksSheet({
                 <TrackRow
                   label="Off"
                   isActive={activeSubtitle === null}
-                  onPress={() => handleSelectSubtitle(null)}
+                  onPress={() => handleSelectSubtitle(null, -1)}
                   colors={colors}
                   spacing={spacing}
                 />
@@ -380,7 +393,7 @@ export function TracksSheet({
                         ? track.id === activeSubtitle.id
                         : track.language === activeSubtitle.language)
                     }
-                    onPress={() => handleSelectSubtitle(track)}
+                    onPress={() => handleSelectSubtitle(track, i)}
                     colors={colors}
                     spacing={spacing}
                   />

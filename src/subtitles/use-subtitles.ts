@@ -5,7 +5,8 @@ import { useSQLiteContext } from 'expo-sqlite';
 import type { VideoPlayer } from 'expo-video';
 
 import { getSubtitlePrefs, setSubtitleDelay, setSubtitlePrefs } from '@/db/progress-repo';
-import { ignoreIfReleased, isReleasedObjectError } from '@/player/released-object';
+import { ignoreIfReleased } from '@/player/released-object';
+import { shouldAutoLoadSibling } from './auto-load-policy';
 import { subtitleDisplayName } from './display-name';
 
 import type { Cue, SubtitleCandidate } from './types';
@@ -51,9 +52,9 @@ export interface UseSubtitles {
   /** Transient message for the player's toast. */
   error: string | null;
   setDelayMs: (ms: number) => void;
-  selectCandidate: (candidate: SubtitleCandidate) => Promise<void>;
+  selectCandidate: (candidate: SubtitleCandidate, onLoaded?: () => void) => Promise<void>;
   clearSubtitle: () => void;
-  pickFromFile: () => Promise<void>;
+  pickFromFile: (onLoaded?: () => void) => Promise<void>;
   selectSecondaryCandidate: (candidate: SubtitleCandidate) => Promise<void>;
   pickSecondaryFromFile: () => Promise<void>;
   clearSecondarySubtitle: () => void;
@@ -92,6 +93,8 @@ export function useSubtitles({
   videoId,
   videoUri,
   embeddedActive,
+  suppressAutoLoad = false,
+  deferAutoLoad = false,
 }: {
   player: VideoPlayer;
   videoId: string | undefined;
@@ -99,6 +102,8 @@ export function useSubtitles({
   /** True when an embedded track is currently displayed — external subtitles
    *  stand down so two sets never stack on screen. */
   embeddedActive: boolean;
+  suppressAutoLoad?: boolean;
+  deferAutoLoad?: boolean;
 }): UseSubtitles {
   const db = useSQLiteContext();
 
@@ -245,6 +250,7 @@ export function useSubtitles({
       persist: boolean,
       relativePath: string | null,
       isCancelled: () => boolean,
+      onLoaded?: () => void,
     ) => {
       let loaded;
       try {
@@ -283,11 +289,10 @@ export function useSubtitles({
       // That is not a read failure and must not surface as "Could not read
       // ...", so it gets its own guard rather than falling into the outer
       // catch.
-      try {
+      ignoreIfReleased(() => {
         player.subtitleTrack = null;
-      } catch (err) {
-        if (!isReleasedObjectError(err)) throw err;
-      }
+        onLoaded?.();
+      }, 'loadExternalSubtitle');
       if (persist && videoId) {
         await setSubtitlePrefs(db, videoId, uri, delayRef.current, Date.now());
       }
@@ -323,6 +328,9 @@ export function useSubtitles({
     [],
   );
 
+  const autoLoadPolicyRef = useRef({ suppressAutoLoad, deferAutoLoad });
+  const pendingAutoLoadRef = useRef<(() => void) | null>(null);
+
   // ── On video change: reset, restore prefs, then auto-detect ───────────
   useEffect(() => {
     let cancelled = false;
@@ -339,7 +347,7 @@ export function useSubtitles({
     // does, including loads started imperatively by selectCandidate/
     // pickFromFile (their own per-call bump is not enough on its own to
     // protect against this — only a bump on every video change is).
-    loadSeqRef.current += 1;
+    const restoreSeq = ++loadSeqRef.current;
     secondaryLoadSeqRef.current += 1;
     setCues(null);
     setActive(null);
@@ -354,7 +362,7 @@ export function useSubtitles({
     delayRef.current = 0;
     if (!videoUri) return;
 
-    (async () => {
+    async function restore() {
       // An external video can discover sidecars without a library ID to persist.
       const prefs = videoId
         ? await getSubtitlePrefs(db, videoId)
@@ -395,10 +403,15 @@ export function useSubtitles({
         }
       }
 
-      // Do not auto-load over an embedded track that is already showing.
-      if (embeddedActiveRef.current || !folderUri) return;
-      const pick = pickAutoLoad(found, deviceLanguage());
-      if (pick) {
+      // Wait for show prefs without rerunning the per-video reset or restore.
+      const autoLoad = async () => {
+        pendingAutoLoadRef.current = null;
+        if (cancelled || loadSeqRef.current !== restoreSeq) return;
+        if (!shouldAutoLoadSibling(
+          embeddedActiveRef.current, Boolean(folderUri), autoLoadPolicyRef.current.suppressAutoLoad,
+        ) || !folderUri) return;
+        const pick = pickAutoLoad(found, deviceLanguage());
+        if (!pick) return;
         const seq = ++loadSeqRef.current;
         await applyLoad(
           joinUri(folderUri, pick.relativePath),
@@ -407,8 +420,16 @@ export function useSubtitles({
           pick.relativePath,
           () => loadSeqRef.current !== seq,
         );
+      };
+      if (autoLoadPolicyRef.current.deferAutoLoad) {
+        pendingAutoLoadRef.current = () => void autoLoad().catch(handleRestoreError);
+      } else {
+        await autoLoad();
       }
-    })().catch(() => {
+    }
+    void restore().catch(handleRestoreError);
+
+    function handleRestoreError() {
       // applyLoad only throws for something genuinely unexpected (a
       // non-release error touching the player, or setSubtitlePrefs
       // failing — the ordinary "couldn't read/parse this file" cases are
@@ -422,10 +443,11 @@ export function useSubtitles({
       // flash an error over the new video.
       if (cancelled) return;
       setError('Could not load subtitles');
-    });
+    }
 
     return () => {
       cancelled = true;
+      pendingAutoLoadRef.current = null;
     };
     // embeddedActive is deliberately excluded: this effect is the per-video
     // reset, and re-running it when the user toggles an embedded track would
@@ -434,6 +456,11 @@ export function useSubtitles({
     // effect can read without depending on it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [db, videoId, videoUri, folderUri, scan, applyLoad]);
+
+  useEffect(() => {
+    autoLoadPolicyRef.current = { suppressAutoLoad, deferAutoLoad };
+    if (!deferAutoLoad) pendingAutoLoadRef.current?.();
+  }, [suppressAutoLoad, deferAutoLoad]);
 
   // ── The cue clock ─────────────────────────────────────────────────────
   useEffect(() => {
@@ -492,7 +519,9 @@ export function useSubtitles({
       if (state !== 'active' || !folderUri) return;
       const found = scan();
       setCandidates(found);
-      if (!active && !embeddedActiveRef.current) {
+      const { suppressAutoLoad, deferAutoLoad } = autoLoadPolicyRef.current;
+      if (!active && !deferAutoLoad &&
+          shouldAutoLoadSibling(embeddedActiveRef.current, true, suppressAutoLoad)) {
         const pick = pickAutoLoad(found, deviceLanguage());
         if (pick) {
           const seq = ++loadSeqRef.current;
@@ -571,7 +600,7 @@ export function useSubtitles({
   }, [db, videoId]);
 
   const selectCandidate = useCallback(
-    async (candidate: SubtitleCandidate) => {
+    async (candidate: SubtitleCandidate, onLoaded?: () => void) => {
       if (!folderUri) return;
       const seq = ++loadSeqRef.current;
       await applyLoad(
@@ -580,6 +609,7 @@ export function useSubtitles({
         true,
         candidate.relativePath,
         () => loadSeqRef.current !== seq,
+        onLoaded,
       );
     },
     [folderUri, applyLoad],
@@ -625,7 +655,7 @@ export function useSubtitles({
     }
   }, [applySecondaryLoad]);
 
-  const pickFromFile = useCallback(async () => {
+  const pickFromFile = useCallback(async (onLoaded?: () => void) => {
     try {
       // SAF picker — needs no permission at all, so this keeps working even
       // when all-files access was declined.
@@ -651,6 +681,7 @@ export function useSubtitles({
         true,
         null,
         () => loadSeqRef.current !== seq,
+        onLoaded,
       );
     } catch {
       // File.pickFileAsync itself will not land here: it catches every
@@ -659,7 +690,7 @@ export function useSubtitles({
       // throwing, so cancellation and a genuine picker failure are
       // indistinguishable at that call — both come back as a normal,
       // non-throwing result. This block IS reachable, though: applyLoad's
-      // narrowed rethrow (a non-release error touching the player, or
+      // failure (a non-release error touching the player, or
       // setSubtitlePrefs failing) can still escape the `await applyLoad`
       // above, and this silently swallows that too rather than toasting it.
     }
