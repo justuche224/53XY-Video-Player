@@ -203,14 +203,16 @@ index 0000000..1111111 100644
      /**
       * An array of audio tracks available for the current video.
       *
-@@ -624,6 +630,10 @@ export type AudioTrack = {
+@@ -624,6 +630,12 @@ export type AudioTrack = {
       * @platform ios
       */
      autoSelect?: boolean;
 +    /** Sample MIME type of the track, e.g. 'audio/vnd.dts'. Android only. */
 +    codec?: string | null;
-+    /** False when no renderer on this device can play the track. Android only. */
++    /** False when no decoder on this device can handle the track's format at all. Android only. */
 +    isSupported?: boolean;
++    /** True when the player has this track selected for playback. Android only. */
++    isSelected?: boolean;
  };
  /**
   * Determines the time that the actual position seeked to may precede or exceed the requested seek position.
@@ -351,53 +353,61 @@ index 0000000..1111111 100644
      runWithPiPMisconfigurationSoftHandling {
        activity.setPictureInPictureParams(paramsBuilder.build())
 diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/records/Tracks.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/records/Tracks.kt
-index 28afe31..fadb224 100644
+index 28afe31..c944ec2 100644
 --- a/node_modules/expo-video/android/src/main/java/expo/modules/video/records/Tracks.kt
 +++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/records/Tracks.kt
-@@ -48,10 +48,12 @@ class AudioTrack(
+@@ -48,10 +48,13 @@ class AudioTrack(
    @Field val label: String?,
    @Field val name: String?,
    @Field val isDefault: Boolean,
 -  @Field val autoSelect: Boolean
 +  @Field val autoSelect: Boolean,
 +  @Field val codec: String?,
-+  @Field val isSupported: Boolean
++  @Field val isSupported: Boolean,
++  @Field val isSelected: Boolean
  ) : Record, Serializable {
    companion object {
 -    fun fromFormat(format: Format?): AudioTrack? {
-+    fun fromFormat(format: Format?, isSupported: Boolean = true): AudioTrack? {
++    fun fromFormat(format: Format?, isSupported: Boolean = true, isSelected: Boolean = false): AudioTrack? {
        format ?: return null
        val id = format.id ?: return null
        val language = format.language
-@@ -66,7 +68,9 @@ class AudioTrack(
+@@ -66,7 +69,10 @@ class AudioTrack(
          label = label,
          name = name,
          isDefault = isDefault,
 -        autoSelect = autoSelect
 +        autoSelect = autoSelect,
 +        codec = format.sampleMimeType,
-+        isSupported = isSupported
++        isSupported = isSupported,
++        isSelected = isSelected
        )
      }
    }
 diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayerAudioTracks.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayerAudioTracks.kt
-index fbccab6..5ad8f07 100644
+index fbccab6..992fe0a 100644
 --- a/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayerAudioTracks.kt
 +++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayerAudioTracks.kt
-@@ -61,7 +61,7 @@ class VideoPlayerAudioTracks(owner: VideoPlayer) : VideoPlayerListener {
+@@ -61,7 +61,13 @@ class VideoPlayerAudioTracks(owner: VideoPlayer) : VideoPlayerListener {
  
          if (MimeTypes.isAudio(format.sampleMimeType)) {
            formatsToGroups[format] = group.mediaTrackGroup to i
 -          val track = AudioTrack.fromFormat(format) ?: continue
-+          val track = AudioTrack.fromFormat(format, group.isTrackSupported(i)) ?: continue
++          // allowExceedsCapabilities: a decoder that declares fewer channels or a
++          // lower sample rate still plays the track, as the track selector does.
++          val track = AudioTrack.fromFormat(
++            format,
++            isSupported = group.isTrackSupported(i, true),
++            isSelected = group.isTrackSelected(i)
++          ) ?: continue
            availableAudioTracks.add(track)
          }
        }
 diff --git a/node_modules/expo-video/src/VideoPlayer.types.ts b/node_modules/expo-video/src/VideoPlayer.types.ts
-index 76436a4..47eea2a 100644
+index 76436a4..e4f910f 100644
 --- a/node_modules/expo-video/src/VideoPlayer.types.ts
 +++ b/node_modules/expo-video/src/VideoPlayer.types.ts
-@@ -721,6 +721,12 @@ export type AudioTrack = {
+@@ -721,6 +721,15 @@ export type AudioTrack = {
     * @platform ios
     */
    autoSelect?: boolean;
@@ -405,8 +415,11 @@ index 76436a4..47eea2a 100644
 +  /** Sample MIME type of the track, e.g. 'audio/vnd.dts'. Android only. */
 +  codec?: string | null;
 +
-+  /** False when no renderer on this device can play the track. Android only. */
++  /** False when no decoder on this device can handle the track's format at all. Android only. */
 +  isSupported?: boolean;
++
++  /** True when the player has this track selected for playback. Android only. */
++  isSelected?: boolean;
  };
  
  /**

@@ -84,7 +84,8 @@ import { CenterControls } from '@/components/player/center-controls';
 import { BottomBar } from '@/components/player/bottom-bar';
 import { ResumeSnackbar } from '@/components/player/resume-snackbar';
 import { AudioNotice } from '@/components/player/audio-notice';
-import { audioNotice, isAudioTrackSupported } from '@/player/audio-support';
+import { matchPlayableTrack } from '@/player/audio-support';
+import { useAudioNotice } from '@/player/use-audio-notice';
 import { TracksSheet } from '@/components/player/tracks-sheet';
 import { LockOverlay } from '@/components/player/lock-overlay';
 import { AutoplayCard } from '@/components/player/autoplay-card';
@@ -122,10 +123,6 @@ const VERTICAL_GAIN = 2;
 
 // Minimum gap between A–B loop-back seeks (see checkAbLoop).
 const AB_LOOP_SEEK_COOLDOWN_MS = 350;
-
-// How long the unsupported-audio fallback notice waits for the playing track
-// to be reported before deciding without it.
-const AUDIO_NOTICE_WAIT_MS = 1500;
 
 interface PendingCreditsNudge {
   showKey: string;
@@ -313,12 +310,6 @@ export default function PlayerScreen() {
   const [audioTracks, setAudioTracks] = useState<AudioTrack[]>([]);
   const [activeSubtitle, setActiveSubtitle] = useState<SubtitleTrack | null>(null);
   const [activeAudio, setActiveAudio] = useState<AudioTrack | null>(null);
-  // The "no playable audio" banner, tagged with the video it belongs to so a
-  // stale one can never show over the next video.
-  const [audioBanner, setAudioBanner] = useState<{ videoId: string; message: string } | null>(null);
-  // The videoId the audio notice was last decided for: once per opened video,
-  // however often the track-list event repeats.
-  const audioNoticeForRef = useRef<string | null>(null);
   const [tracksSheetVisible, setTracksSheetVisible] = useState(false);
   const [showSheetVisible, setShowSheetVisible] = useState(false);
 
@@ -869,49 +860,30 @@ export default function PlayerScreen() {
   }, []);
 
   // ── Unsupported-audio notice ─────────────────────────────────────────────
-  // Decided once per opened video. Runs only when the track list, the playing
-  // track or the video changes — never per timeUpdate.
+  // Decided once per opened video (see useAudioNotice). Runs only when the
+  // track list, the playing track or the video changes — never per timeUpdate.
+  const readPlayingAudioId = useCallback(() => {
+    let id: string | null | undefined;
+    ignoreIfReleased(() => {
+      id = player.audioTrack?.id;
+    }, 'audioNoticePlaying');
+    return id;
+  }, [player]);
+  const audioNoticeState = useAudioNotice({
+    audioTracks,
+    activeAudioId: activeAudio?.id ?? null,
+    videoId,
+    getPlayingId: readPlayingAudioId,
+  });
+  const { pendingToast: pendingAudioToast, clearPendingToast: clearPendingAudioToast } = audioNoticeState;
+  // The fallback toast shares the resume snackbar's slot and the one-at-a-time
+  // toast: show it only once the resume check is done, the snackbar is gone
+  // and no other toast is up.
   useEffect(() => {
-    if (audioNoticeForRef.current === videoId || audioTracks.length === 0) return;
-
-    function decide(playingId: string | null | undefined) {
-      audioNoticeForRef.current = videoId;
-      const notice = audioNotice(audioTracks, playingId);
-      if (!notice) return;
-      if (notice.kind === 'fallback') showToast(notice.message);
-      else setAudioBanner({ videoId, message: notice.message });
-    }
-
-    // Supported lead track (the normal case, and every build without the
-    // support flag) or no supported track at all: the list alone decides.
-    const fromList = audioNotice(audioTracks, null);
-    if (fromList === null || fromList.kind === 'none') {
-      decide(null);
-      return;
-    }
-
-    // A fallback names the playing track, so wait for it: the event, else the
-    // getter (the event may have fired before this list arrived).
-    function readPlayingId(): string | null | undefined {
-      let id: string | null | undefined = activeAudio?.id;
-      if (id == null) {
-        ignoreIfReleased(() => {
-          id = player.audioTrack?.id;
-        }, 'audioNoticePlaying');
-      }
-      return id;
-    }
-    const playingId = readPlayingId();
-    if (playingId != null) {
-      decide(playingId);
-      return;
-    }
-    // Nothing reported as playing yet. Don't wait forever: after a short
-    // grace period decide with whatever is known, and audioNotice falls back
-    // to naming the first supported track (what ExoPlayer would pick).
-    const timer = setTimeout(() => decide(readPlayingId()), AUDIO_NOTICE_WAIT_MS);
-    return () => clearTimeout(timer);
-  }, [audioTracks, activeAudio, videoId, player, showToast]);
+    if (pendingAudioToast === null || resumeCheckedPlayer !== player || snackbarVisible || toast !== null) return;
+    showToast(pendingAudioToast);
+    clearPendingAudioToast();
+  }, [pendingAudioToast, clearPendingAudioToast, resumeCheckedPlayer, player, snackbarVisible, toast, showToast]);
 
   // Surface external-subtitle loader errors (e.g. "Could not read Movie.srt")
   // through the same toast the rest of the player uses. Routed through
@@ -1285,10 +1257,10 @@ export default function PlayerScreen() {
       getShowPrefs(db, key)
         .then((prefs) => {
           if (cancelled || userSelectedAudioRef.current || !prefs.audio) return;
-          const track = matchTrack(tracks, prefs.audio);
-          // An unplayable remembered track would mean silence: leave the
-          // player's own choice instead.
-          if (!track || !isAudioTrackSupported(track)) return;
+          // Never an unplayable track (silence): a playable one in the
+          // remembered language, else the player's own choice.
+          const track = matchPlayableTrack(tracks, prefs.audio);
+          if (!track) return;
           ignoreIfReleased(() => {
             const active = player.audioTrack;
             if (active && (track.id !== undefined
@@ -1326,6 +1298,8 @@ export default function PlayerScreen() {
   useEffect(() => {
     if (appliedToastShownRef.current || !showTitle || loadedKey !== showKey ||
         resumeCheckedPlayer !== player || snackbarVisible ||
+        // Yield to the audio fallback toast so neither replaces the other.
+        pendingAudioToast !== null || toast !== null ||
         appliedTracks?.player !== player || appliedTracks.key !== showKey) return;
     const summary = appliedSummary(showTitle, {
       rate: showRateAppliedRef.current && showPrefs.prefs.rate === rate ? rate : null,
@@ -1337,7 +1311,7 @@ export default function PlayerScreen() {
     showToast(summary);
   }, [
     appliedTracks, loadedKey, player, rate, resumeCheckedPlayer, showKey, showPrefs.prefs.rate,
-    showTitle, showToast, snackbarVisible, subtitles.active,
+    showTitle, showToast, snackbarVisible, subtitles.active, pendingAudioToast, toast,
   ]);
 
   // ── Orientation lifecycle ─────────────────────────────────────────────────
@@ -1868,7 +1842,6 @@ export default function PlayerScreen() {
     setAudioTracks([]);
     setActiveSubtitle(null);
     setActiveAudio(null);
-    setAudioBanner(null);
     setZoomHud(null);
     countdownSourceRef.current = null;
     creditsCancelledRef.current = false;
@@ -2162,9 +2135,9 @@ export default function PlayerScreen() {
                 autoplay card (gesture-arena relation for its close control,
                 persistent while chrome auto-hides). Inside the unlocked,
                 non-PiP branch, so it hides while locked or in PiP. */}
-            {audioBanner && audioBanner.videoId === videoId && (
+            {audioNoticeState.banner !== null && (
               <View style={styles.audioNoticeContainer} pointerEvents="box-none">
-                <AudioNotice message={audioBanner.message} onDismiss={() => setAudioBanner(null)} />
+                <AudioNotice message={audioNoticeState.banner} onDismiss={audioNoticeState.dismissBanner} />
               </View>
             )}
 

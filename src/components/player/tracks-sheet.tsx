@@ -175,8 +175,8 @@ export function TracksSheet({
 
                 {hasAudioTracks &&
                   audioTracks.map((track, i) => {
-                    // A track no renderer can play is shown, named, and inert:
-                    // no onPress, so a tap neither selects it nor closes the sheet.
+                    // A track no decoder can play is shown, named, and inert: a
+                    // tap neither selects it nor closes the sheet.
                     const suffix = unsupportedSuffix(track);
                     return (
                       <TrackRow
@@ -417,6 +417,8 @@ export function TracksSheet({
   );
 }
 
+function swallowPress() {}
+
 function TrackRow({
   label,
   isActive,
@@ -429,8 +431,8 @@ function TrackRow({
   isActive?: boolean;
   /** Dimmed and announced as disabled; pair with no onPress. */
   disabled?: boolean;
-  /** Omit for a display-only row: it renders as a plain View, so it neither
-      scales under a finger nor advertises a tap that does nothing. */
+  /** Omit for a display-only row: it neither scales under a finger nor
+      advertises a tap that does nothing. */
   onPress?: () => void;
   colors: Record<string, string>;
   spacing: { xs: number; sm: number; md: number; lg: number; xl: number; xxl: number };
@@ -460,13 +462,16 @@ function TrackRow({
     </>
   );
 
-  if (!onPress) {
+  if (!onPress && disabled) {
+    // An inert row: a plain Pressable that does nothing, so the tap stops here
+    // instead of falling through to the backdrop and closing the sheet.
     return (
-      <View style={rowStyle} accessibilityState={disabled ? { disabled: true } : undefined}>
+      <Pressable onPress={swallowPress} style={rowStyle} accessibilityState={{ disabled: true }}>
         {content}
-      </View>
+      </Pressable>
     );
   }
+  if (!onPress) return <View style={rowStyle}>{content}</View>;
   return (
     <PressableScale onPress={onPress} style={rowStyle}>
       {content}

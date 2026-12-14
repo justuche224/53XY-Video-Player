@@ -15,6 +15,8 @@ export function AudioNotice({ message, onDismiss }: { message: string; onDismiss
   const { spacing, radius } = useTheme();
   return (
     <View
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
       style={[
         styles.container,
         {

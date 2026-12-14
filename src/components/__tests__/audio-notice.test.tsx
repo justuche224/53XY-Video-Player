@@ -44,6 +44,16 @@ describe('AudioNotice', () => {
     await fireEvent.press(screen.getByLabelText('Dismiss'));
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
+
+  it('announces itself to screen readers', async () => {
+    await render(<AudioNotice message="No audio" onDismiss={jest.fn()} />);
+    // Not `accessible` (that would merge the Dismiss control into the banner
+    // and hide it from TalkBack), so query the container through its text.
+    const banner = screen.getByText('No audio').parent;
+    expect(banner).toHaveProp('accessibilityRole', 'alert');
+    expect(banner).toHaveProp('accessibilityLiveRegion', 'polite');
+    expect(screen.getByLabelText('Dismiss')).toBeOnTheScreen();
+  });
 });
 
 describe('TracksSheet audio rows', () => {
@@ -83,17 +93,18 @@ describe('TracksSheet audio rows', () => {
       onUserPickExternal: jest.fn(),
       onClose: jest.fn(),
     };
-    return { props, audioTrackSet, onUserSelectAudio };
+    return { props, audioTrackSet, onUserSelectAudio, onClose: props.onClose };
   }
 
   it('marks the unsupported track and ignores presses on it', async () => {
-    const { props, audioTrackSet, onUserSelectAudio } = setup();
+    const { props, audioTrackSet, onUserSelectAudio, onClose } = setup();
     await render(<TracksSheet {...props} />);
     const row = screen.getByText('English · DTS — not supported');
     expect(row).toBeOnTheScreen();
     await fireEvent.press(row);
     expect(onUserSelectAudio).not.toHaveBeenCalled();
     expect(audioTrackSet).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('leaves a supported track label unchanged and selectable', async () => {

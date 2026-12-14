@@ -2,6 +2,7 @@ import {
   audioFormatName,
   audioNotice,
   isAudioTrackSupported,
+  matchPlayableTrack,
   unsupportedSuffix,
   type AudioTrackInfo,
 } from '../audio-support';
@@ -30,6 +31,21 @@ describe('audioFormatName', () => {
     ['AUDIO/VND.DTS.HD;PROFILE=LBR', 'DTS Express'],
   ])('%s -> %s', (codec, name) => {
     expect(audioFormatName(codec)).toBe(name);
+  });
+
+  test.each([
+    ['audio/x-unknown', 'Unknown format'],
+    ['audio/vnd.dts.uhd', 'DTS:X'],
+    ['audio/vnd.dts.uhd;profile=p1', 'DTS:X'],
+    ['AUDIO/VND.DTS.UHD', 'DTS:X'],
+  ])('%s -> %s', (codec, name) => {
+    expect(audioFormatName(codec)).toBe(name);
+  });
+
+  test('object prototype keys are not format names', () => {
+    expect(audioFormatName('constructor')).toBe('CONSTRUCTOR');
+    expect(audioFormatName('toString')).toBe('TOSTRING');
+    expect(audioFormatName('__proto__')).toBe('__PROTO__');
   });
 
   test('missing codec', () => {
@@ -96,6 +112,22 @@ describe('audioNotice', () => {
       message: "DTS audio isn't supported on this device — playing Japanese (AAC)",
     });
   });
+  test('no playingId: names the selected track, not the first supported one', () => {
+    expect(audioNotice([dts({ isDefault: true }), ja(), en({ isSelected: true })], null)).toEqual({
+      kind: 'fallback',
+      message: "DTS audio isn't supported on this device — playing English (AAC)",
+    });
+  });
+  test('a selected but unsupported track is ignored', () => {
+    expect(
+      audioNotice([dts({ isDefault: true, isSelected: true }), ja(), en()], null)?.message,
+    ).toBe("DTS audio isn't supported on this device — playing Japanese (AAC)");
+  });
+  test('playingId wins over isSelected', () => {
+    expect(
+      audioNotice([dts({ isDefault: true }), ja(), en({ isSelected: true })], 'ja')?.message,
+    ).toContain('playing Japanese (AAC)');
+  });
   test('label falls back to language, then Unknown', () => {
     expect(audioNotice([dts(), en({ label: '' })], 'en')?.message).toContain('playing en (AAC)');
     expect(audioNotice([dts(), en({ label: '', language: '' })], 'en')?.message).toContain(
@@ -116,5 +148,30 @@ describe('unsupportedSuffix', () => {
   });
   test('unknown codec', () => {
     expect(unsupportedSuffix(dts({ codec: null }))).toBe(' · Unknown format — not supported');
+  });
+});
+
+describe('matchPlayableTrack', () => {
+  const aacJa = ja({ id: 'aac-ja' });
+  test('first language match unsupported -> later playable match', () => {
+    expect(matchPlayableTrack([dts(), en(), aacJa], { language: 'ja', name: null, index: 0 })).toBe(aacJa);
+  });
+  test('supported first match is used as is', () => {
+    const tracks = [ja(), en()];
+    expect(matchPlayableTrack(tracks, { language: 'en', name: null, index: 1 })).toBe(tracks[1]);
+  });
+  test('language and name: exact playable match preferred', () => {
+    const named = ja({ id: 'named', name: 'Commentary' });
+    const tracks = [dts({ name: 'Commentary' }), aacJa, named];
+    expect(matchPlayableTrack(tracks, { language: 'ja', name: 'Commentary', index: 0 })).toBe(named);
+  });
+  test('no playable track in the remembered language -> null', () => {
+    expect(matchPlayableTrack([dts(), en()], { language: 'ja', name: null, index: 0 })).toBeNull();
+  });
+  test('index alone never picks a different track', () => {
+    expect(matchPlayableTrack([dts(), en()], { language: null, name: null, index: 0 })).toBeNull();
+  });
+  test('no match at all -> null', () => {
+    expect(matchPlayableTrack([en()], { language: 'fr', name: null, index: null })).toBeNull();
   });
 });
