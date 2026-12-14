@@ -59,7 +59,7 @@ export default function GroupDetailScreen() {
   const [showSheetVisible, setShowSheetVisible] = useState(false);
   const group = useMemo(() => groups.find((g) => g.key === key), [groups, key]);
   const show = group?.kind === 'name' && group.items.length >= 2 ? group : null;
-  const showPrefs = useShowPrefs(showSheetVisible ? show?.key ?? null : null);
+  const showPrefs = useShowPrefs(show?.key ?? null);
   const seasonRows = useMemo(
     () => buildSeasonRows(group?.items ?? [], progress, collapsedSeasons),
     [group?.items, progress, collapsedSeasons],
@@ -309,12 +309,24 @@ export default function GroupDetailScreen() {
         overScrollMode="always"
       />
 
-      {/* Floating back button: an artwork chip reads on both the banner and the
-          page, so it needs no scroll-state plumbing. */}
+      {/* Floating controls use artwork chips on both the banner and the page. */}
       {selectedIds.size === 0 ? (
-        <View style={[styles.back, { top: insets.top + spacing.sm, left: spacing.lg }]}>
-          <IconButton name="arrow-back" tone="artwork" onPress={() => router.back()} accessibilityLabel="Go back" />
-        </View>
+        <>
+          <View style={[styles.floatingControl, { top: insets.top + spacing.sm, left: spacing.lg }]}>
+            <IconButton name="arrow-back" tone="artwork" onPress={() => router.back()} accessibilityLabel="Go back" />
+          </View>
+          {show && (
+            <View style={[styles.floatingControl, { top: insets.top + spacing.sm, right: spacing.lg }]}>
+              <IconButton
+                family="material"
+                name="live-tv"
+                tone="artwork"
+                onPress={() => setShowSheetVisible(true)}
+                accessibilityLabel="Show settings"
+              />
+            </View>
+          )}
+        </>
       ) : (
         <ContextualAppBar
           selectedCount={selectedIds.size}
@@ -333,13 +345,6 @@ export default function GroupDetailScreen() {
             });
           }}
           overflowActions={[
-            ...(show ? ([
-              {
-                icon: 'tv-outline',
-                label: 'Show settings',
-                onPress: () => setShowSheetVisible(true),
-              },
-            ] satisfies OverflowAction[]) : []),
             ...(selectedIds.size === 1
               ? ([
                   {
@@ -376,7 +381,7 @@ export default function GroupDetailScreen() {
         />
       )}
 
-      {showSheetVisible && show && (
+      {showSheetVisible && show && showPrefs.loadedKey === show.key && (
         <ShowSheet
           showTitle={show.title}
           prefs={showPrefs.prefs}
@@ -421,7 +426,7 @@ export default function GroupDetailScreen() {
 
 const styles = StyleSheet.create({
   bleed: { overflow: 'hidden' },
-  back: { position: 'absolute', zIndex: 10 },
+  floatingControl: { position: 'absolute', zIndex: 10 },
   seasonHeader: { flexDirection: 'row', alignItems: 'center' },
   seasonDisclosure: { flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 44 },
   seasonLabel: { flex: 1 },

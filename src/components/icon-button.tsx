@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialIcons } from '@expo/vector-icons';
 import { Pressable, View } from 'react-native';
 
 import { ON_ARTWORK } from '@/theme/resolve-theme';
@@ -19,15 +19,14 @@ export const ICON_BUTTON_SIZE = 40;
  * never has to animate its colours (see ON_ARTWORK).
  */
 export function IconButton({
-  name,
   onPress,
   tone = 'surface',
   active = false,
   tint,
   disabled = false,
   accessibilityLabel,
+  ...glyph
 }: {
-  name: React.ComponentProps<typeof Ionicons>['name'];
   onPress: () => void;
   tone?: IconButtonTone;
   /** Renders as a filled `primary` chip — for toggles that are currently on. */
@@ -36,7 +35,10 @@ export function IconButton({
   tint?: string;
   disabled?: boolean;
   accessibilityLabel: string;
-}) {
+} & (
+  | { family?: 'ionicons'; name: React.ComponentProps<typeof Ionicons>['name'] }
+  | { family: 'material'; name: React.ComponentProps<typeof MaterialIcons>['name'] }
+)) {
   const { colors, icon, radius, isDark } = useTheme();
 
   const background = active
@@ -78,7 +80,9 @@ export function IconButton({
           justifyContent: 'center',
           backgroundColor: background,
         }}>
-        <Ionicons name={name} size={icon.sm + 2} color={foreground} />
+        {glyph.family === 'material'
+          ? <MaterialIcons name={glyph.name} size={icon.sm + 2} color={foreground} />
+          : <Ionicons name={glyph.name} size={icon.sm + 2} color={foreground} />}
       </View>
     </Pressable>
   );
