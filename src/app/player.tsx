@@ -23,6 +23,7 @@ import {
   getSubtitlePrefs,
   setDisplayMode,
   setEmbeddedSubtitleId,
+  setVideosPlayedState,
   upsertProgress,
 } from '@/db/progress-repo';
 import { EMPTY_SHOW_PREFS, getShowPrefs } from '@/db/show-prefs-repo';
@@ -54,6 +55,7 @@ import {
 import { useShowPrefs } from '@/player/use-show-prefs';
 import { usePreviewStrip } from '@/player/use-preview-strip';
 import { shouldAutoplayNext, AUTOPLAY_COUNTDOWN_SEC } from '@/player/autoplay-next';
+import { creditsMarkSec, shouldShowCreditsCard } from '@/player/credits';
 import { badgeMinutes, fadeVolume, remainingSec, type SleepTimer } from '@/player/sleep-timer';
 import { parseEpisode } from '@/library/parse-episode';
 import { formatEpisodeLabel } from '@/library/episode-label';
@@ -386,6 +388,13 @@ export default function PlayerScreen() {
   // ── Binge state: autoplay-next countdown + sleep timer + toast ──────────
   const { autoplayNext } = useAutoplayNext();
   const [autoplayCountdown, setAutoplayCountdown] = useState<number | null>(null);
+  const countdownSourceRef = useRef<'end' | 'credits' | null>(null);
+  const creditsCancelledRef = useRef(false);
+  const openedPastMarkRef = useRef(false);
+  // Duration and show preferences may arrive after the initial seek.
+  const openingSeekSecRef = useRef<number | null>(null);
+  const creditsSecRef = useRef<number | null>(null);
+  creditsSecRef.current = showKey !== null && loadedKey === showKey ? showPrefs.prefs.creditsSec : null;
   const [sleepTimer, setSleepTimer] = useState<SleepTimer | null>(null);
   const [sleepRemainingSec, setSleepRemainingSec] = useState<number | null>(null);
   const [sleepSheetVisible, setSleepSheetVisible] = useState(false);
@@ -413,6 +422,7 @@ export default function PlayerScreen() {
   // Tracks the active video id so progress always writes under the current
   // video. Kept in sync by the resume effect below.
   const currentVideoIdRef = useRef<string>(videoId);
+  const skipFlushForRef = useRef<string | null>(null);
   // Latest position/duration (seconds), cached from timeUpdate/seek so a flush
   // never has to read the player — which may already be released on unmount.
   const lastPositionSecRef = useRef<number>(0);
@@ -431,7 +441,7 @@ export default function PlayerScreen() {
   // Reads cached values (not the player) so it is safe to call from unmount
   // cleanup after expo-video has released the shared player object.
   const flushProgress = useCallback(() => {
-    if (!canPersistRef.current) return;
+    if (!canPersistRef.current || skipFlushForRef.current === currentVideoIdRef.current) return;
     const positionMs = lastPositionSecRef.current * 1000;
     const durationMs = lastDurationSecRef.current > 0 ? lastDurationSecRef.current * 1000 : null;
     upsertProgress(
@@ -441,6 +451,14 @@ export default function PlayerScreen() {
     ).catch(() => {});
     lastWriteRef.current = Date.now();
   }, [db]);
+
+  useEffect(() => {
+    countdownSourceRef.current = null;
+    creditsCancelledRef.current = false;
+    openedPastMarkRef.current = false;
+    openingSeekSecRef.current = null;
+    setAutoplayCountdown(null);
+  }, [videoId]);
 
   // ── Resume + start playback whenever the player is (re)created ──────────
   // expo-video recreates the player whenever `uri` changes (i.e. on every
@@ -457,6 +475,7 @@ export default function PlayerScreen() {
       return;
     }
 
+    if (currentVideoIdRef.current !== videoId) skipFlushForRef.current = null;
     currentVideoIdRef.current = videoId;
     // Reset cached position/duration for the new player so a quick exit before
     // the first timeUpdate doesn't flush stale values under the new video id.
@@ -477,7 +496,10 @@ export default function PlayerScreen() {
     // the video) — only the param's absence, already funneled to NaN above,
     // should fall through to the saved-resume branch below.
     if (Number.isFinite(startAtMs) && startAtMs >= 0) {
-      player.currentTime = startAtMs / 1000;
+      ignoreIfReleased(() => {
+        player.currentTime = startAtMs / 1000;
+      }, 'startMs');
+      openingSeekSecRef.current = startAtMs / 1000;
       lastPositionSecRef.current = startAtMs / 1000;
       setResumeCheckedPlayer(player);
       honoredStartForRef.current = videoId;
@@ -495,7 +517,10 @@ export default function PlayerScreen() {
         const saved = await getProgressForVideo(db, videoId);
         if (cancelled) return;
         if (saved && shouldResume(saved.positionMs, saved.percent)) {
-          player.currentTime = saved.positionMs / 1000;
+          ignoreIfReleased(() => {
+            player.currentTime = saved.positionMs / 1000;
+          }, 'resume');
+          openingSeekSecRef.current = saved.positionMs / 1000;
           lastPositionSecRef.current = saved.positionMs / 1000;
           setResumePositionSec(saved.positionMs / 1000);
           setSnackbarVisible(true);
@@ -633,12 +658,40 @@ export default function PlayerScreen() {
     const subscription = player.addListener(
       'timeUpdate',
       (payload: TimeUpdateEventPayload) => {
+        if (skipFlushForRef.current === currentVideoIdRef.current) return;
         if (loopBackTarget(abLoopRef.current, payload.currentTime) !== null && checkAbLoop()) return;
         setPositionSec(payload.currentTime);
         lastPositionSecRef.current = payload.currentTime;
         if (player.duration) {
           setDurationSec(player.duration);
           lastDurationSecRef.current = player.duration;
+        }
+
+        const duration = lastDurationSecRef.current;
+        const creditsSec = creditsSecRef.current;
+        const mark = creditsMarkSec(duration, creditsSec);
+        const openingSeek = openingSeekSecRef.current;
+        if (mark !== null && openingSeek !== null && openingSeek >= mark) {
+          openedPastMarkRef.current = true;
+        }
+        if (countdownSourceRef.current === 'credits' && (mark === null || payload.currentTime < mark)) {
+          countdownSourceRef.current = null;
+          setAutoplayCountdown(null);
+        } else if (countdownSourceRef.current === null && resumeCheckedPlayer === player &&
+          shouldShowCreditsCard({
+            positionSec: payload.currentTime,
+            durationSec: duration,
+            creditsSec,
+            hasNext: nextRef.current !== null,
+            autoplayEnabled: autoplayEnabledRef.current,
+            sleepAtEndArmed: sleepTimerRef.current?.kind === 'endOfVideo',
+            appActive: AppState.currentState === 'active',
+            abLoopActive: abLoopRef.current.kind === 'active',
+            cancelled: creditsCancelledRef.current,
+            openedPastMark: openedPastMarkRef.current,
+          })) {
+          countdownSourceRef.current = 'credits';
+          setAutoplayCountdown(AUTOPLAY_COUNTDOWN_SEC);
         }
 
         if (!player.playing || !canPersistRef.current) return;
@@ -659,7 +712,7 @@ export default function PlayerScreen() {
     return () => {
       subscription.remove();
     };
-  }, [player, db, checkAbLoop]);
+  }, [player, db, checkAbLoop, resumeCheckedPlayer]);
 
   // playingChange: flush on pause + sync playing state
   useEffect(() => {
@@ -668,7 +721,10 @@ export default function PlayerScreen() {
       if (payload.isPlaying) {
         // Any resume (replay tap, seek-back) invalidates a pending autoplay
         // countdown — the video is no longer "ended".
-        setAutoplayCountdown(null);
+        if (countdownSourceRef.current !== 'credits') {
+          countdownSourceRef.current = null;
+          setAutoplayCountdown(null);
+        }
       } else {
         flushProgress();
       }
@@ -817,6 +873,7 @@ export default function PlayerScreen() {
   // ── End of video: sleep timer, then A–B loop, then autoplay ───────────────
   useEffect(() => {
     const sub = player.addListener('playToEnd', () => {
+      if (skipFlushForRef.current === currentVideoIdRef.current) return;
       if (sleepTimerRef.current?.kind === 'endOfVideo') {
         // Playback already stopped at the end; just disarm and report.
         setSleepTimer(null);
@@ -826,7 +883,9 @@ export default function PlayerScreen() {
       // Backgrounded ends (background-audio mode) don't auto-advance: the card
       // would be invisible and the param-navigation would happen off-screen.
       if (AppState.currentState !== 'active' || checkAbLoop(true)) return;
+      if (countdownSourceRef.current === 'credits') return;
       if (shouldAutoplayNext(nextRef.current !== null, autoplayEnabledRef.current, false)) {
+        countdownSourceRef.current = 'end';
         setAutoplayCountdown(AUTOPLAY_COUNTDOWN_SEC);
       }
     });
@@ -838,8 +897,12 @@ export default function PlayerScreen() {
     if (autoplayCountdown === null) return;
     if (autoplayCountdown <= 0) {
       const target = nextRef.current;
+      const source = countdownSourceRef.current;
+      countdownSourceRef.current = null;
       setAutoplayCountdown(null);
-      if (target) handleNavigateTo(target);
+      if (target && source !== null) {
+        handleNavigateTo(target, { markCurrentPlayed: source === 'credits' });
+      }
       return;
     }
     const t = setTimeout(
@@ -1219,6 +1282,7 @@ export default function PlayerScreen() {
     if (next.kind === 'a-set') {
       showToast('Loop A set');
     } else if (next.kind === 'active') {
+      countdownSourceRef.current = null;
       setAutoplayCountdown(null);
       showToast('Loop A–B active');
     } else {
@@ -1536,9 +1600,18 @@ export default function PlayerScreen() {
   }
 
   // ── Next / Prev handlers ─────────────────────────────────────────────────
-  function handleNavigateTo(target: { id: string; uri: string; filename: string }) {
-    // Flush the current video's progress before switching.
-    flushProgress();
+  function handleNavigateTo(
+    target: { id: string; uri: string; filename: string },
+    opts?: { markCurrentPlayed?: boolean },
+  ) {
+    if (opts?.markCurrentPlayed && canPersist) {
+      const currentVideoId = currentVideoIdRef.current;
+      // Pause, background and unmount can still flush before the route changes.
+      skipFlushForRef.current = currentVideoId;
+      setVideosPlayedState(db, [currentVideoId], true, Date.now()).catch(() => {});
+    } else {
+      flushProgress();
+    }
     handleBoostEnd();
     if (!rememberSpeed) handleCycleRate(1);
 
@@ -1554,6 +1627,10 @@ export default function PlayerScreen() {
     setActiveSubtitle(null);
     setActiveAudio(null);
     setZoomHud(null);
+    countdownSourceRef.current = null;
+    creditsCancelledRef.current = false;
+    openedPastMarkRef.current = false;
+    openingSeekSecRef.current = null;
     setAutoplayCountdown(null);
 
     // Changing `uri` recreates the player (expo-video); the [player, videoId]
@@ -1783,10 +1860,13 @@ export default function PlayerScreen() {
                   episodeLabel={nextEpisodeLabel}
                   thumbUri={next.thumbUri}
                   countdownSec={autoplayCountdown}
-                  onCancel={() => setAutoplayCountdown(null)}
-                  onPlayNow={() => {
+                  onCancel={() => {
+                    if (countdownSourceRef.current === 'credits') creditsCancelledRef.current = true;
+                    countdownSourceRef.current = null;
                     setAutoplayCountdown(null);
-                    handleNavigateTo(next);
+                  }}
+                  onPlayNow={() => {
+                    handleNavigateTo(next, { markCurrentPlayed: countdownSourceRef.current === 'credits' });
                   }}
                 />
               </View>
