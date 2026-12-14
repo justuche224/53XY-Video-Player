@@ -69,6 +69,7 @@ test.each([
 
 test.each([
   ['crop', 'stretch', 'crop'],
+  ['fit', 'crop', 'fit'],
   [null, 'stretch', 'stretch'],
   [null, null, null],
 ])('resolves video mode %s and show mode %s', (videoMode, displayMode, expected) => {

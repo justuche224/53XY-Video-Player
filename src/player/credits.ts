@@ -23,6 +23,8 @@ export interface CreditsCardInput {
   autoplayEnabled: boolean;
   sleepAtEndArmed: boolean;
   appActive: boolean;
+  playing: boolean;
+  sheetOpen: boolean;
   abLoopActive: boolean;
   cancelled: boolean;
   openedPastMark: boolean;
@@ -34,6 +36,8 @@ export function shouldShowCreditsCard(input: CreditsCardInput): boolean {
     && input.positionSec >= mark
     && shouldAutoplayNext(input.hasNext, input.autoplayEnabled, input.sleepAtEndArmed)
     && input.appActive
+    && input.playing
+    && !input.sheetOpen
     && !input.abLoopActive
     && !input.cancelled
     && !input.openedPastMark;

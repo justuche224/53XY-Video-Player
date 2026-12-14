@@ -262,6 +262,7 @@ export default function PlayerScreen() {
 
   // ── UI state reflected from player ──────────────────────────────────────
   const [playing, setPlaying] = useState(false);
+  const playingRef = useRef(playing);
   const [screenFocused, setScreenFocused] = useState(true);
   const [inPiP, setInPiP] = useState(false);
 
@@ -415,6 +416,15 @@ export default function PlayerScreen() {
   const [savedMoment, setSavedMoment] = useState<Moment | null>(null);
   const [noteSheetFor, setNoteSheetFor] = useState<Moment | null>(null);
   const [showStorageSheet, setShowStorageSheet] = useState(false);
+  const anySheetOpen =
+    tracksSheetVisible ||
+    showSheetVisible ||
+    sleepSheetVisible ||
+    noteSheetFor !== null ||
+    subtitleSearchVisible ||
+    showStorageSheet;
+  const anySheetOpenRef = useRef(anySheetOpen);
+  anySheetOpenRef.current = anySheetOpen;
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Ref mirrors so the playToEnd listener binds once per player yet always
   // reads current values (same pattern as controlsVisibleRef).
@@ -687,22 +697,24 @@ export default function PlayerScreen() {
         if (mark !== null && openingSeek !== null && openingSeek >= mark) {
           openedPastMarkRef.current = true;
         }
-        if (countdownSourceRef.current === 'credits' && (mark === null || payload.currentTime < mark)) {
+        const showCreditsCard = shouldShowCreditsCard({
+          positionSec: payload.currentTime,
+          durationSec: duration,
+          creditsSec,
+          hasNext: nextRef.current !== null,
+          autoplayEnabled: autoplayEnabledRef.current,
+          sleepAtEndArmed: sleepTimerRef.current?.kind === 'endOfVideo',
+          appActive: AppState.currentState === 'active',
+          playing: playingRef.current,
+          sheetOpen: anySheetOpenRef.current,
+          abLoopActive: abLoopRef.current.kind === 'active',
+          cancelled: creditsCancelledRef.current,
+          openedPastMark: openedPastMarkRef.current,
+        });
+        if (countdownSourceRef.current === 'credits' && !showCreditsCard) {
           countdownSourceRef.current = null;
           setAutoplayCountdown(null);
-        } else if (countdownSourceRef.current === null && resumeCheckedPlayer === player &&
-          shouldShowCreditsCard({
-            positionSec: payload.currentTime,
-            durationSec: duration,
-            creditsSec,
-            hasNext: nextRef.current !== null,
-            autoplayEnabled: autoplayEnabledRef.current,
-            sleepAtEndArmed: sleepTimerRef.current?.kind === 'endOfVideo',
-            appActive: AppState.currentState === 'active',
-            abLoopActive: abLoopRef.current.kind === 'active',
-            cancelled: creditsCancelledRef.current,
-            openedPastMark: openedPastMarkRef.current,
-          })) {
+        } else if (countdownSourceRef.current === null && resumeCheckedPlayer === player && showCreditsCard) {
           countdownSourceRef.current = 'credits';
           setAutoplayCountdown(AUTOPLAY_COUNTDOWN_SEC);
         }
@@ -730,6 +742,7 @@ export default function PlayerScreen() {
   // playingChange: flush on pause + sync playing state
   useEffect(() => {
     const subscription = player.addListener('playingChange', (payload) => {
+      playingRef.current = payload.isPlaying;
       setPlaying(payload.isPlaying);
       if (payload.isPlaying) {
         // Any resume (replay tap, seek-back) invalidates a pending autoplay
@@ -739,6 +752,10 @@ export default function PlayerScreen() {
           setAutoplayCountdown(null);
         }
       } else {
+        if (countdownSourceRef.current === 'credits') {
+          countdownSourceRef.current = null;
+          setAutoplayCountdown(null);
+        }
         flushProgress();
       }
     });
@@ -851,11 +868,6 @@ export default function PlayerScreen() {
   // load-bearing. player.pause() flips `playing` to false; if it were a
   // dependency, that flip would re-run the effect, fire the cleanup, and call
   // player.play() again — resuming the video underneath the open sheet.
-  const playingRef = useRef(playing);
-  useEffect(() => {
-    playingRef.current = playing;
-  }, [playing]);
-
   const resumeAfterNoteRef = useRef(false);
   useEffect(() => {
     if (!noteSheetFor) return;
@@ -896,7 +908,10 @@ export default function PlayerScreen() {
       // Backgrounded ends (background-audio mode) don't auto-advance: the card
       // would be invisible and the param-navigation would happen off-screen.
       if (AppState.currentState !== 'active' || checkAbLoop(true)) return;
-      if (countdownSourceRef.current === 'credits') return;
+      if (countdownSourceRef.current === 'credits') {
+        countdownSourceRef.current = 'end';
+        return;
+      }
       if (shouldAutoplayNext(nextRef.current !== null, autoplayEnabledRef.current, false)) {
         countdownSourceRef.current = 'end';
         setAutoplayCountdown(AUTOPLAY_COUNTDOWN_SEC);
@@ -913,7 +928,9 @@ export default function PlayerScreen() {
       const source = countdownSourceRef.current;
       countdownSourceRef.current = null;
       setAutoplayCountdown(null);
-      if (target && source !== null) {
+      const canSkipCredits = AppState.currentState === 'active' &&
+        sleepTimerRef.current?.kind !== 'endOfVideo';
+      if (target && (source === 'end' || (source === 'credits' && canSkipCredits))) {
         handleNavigateTo(target, { markCurrentPlayed: source === 'credits' });
       }
       return;
@@ -1056,8 +1073,8 @@ export default function PlayerScreen() {
 
     const sourceSub = player.addListener('sourceLoad', (payload) => {
       // Expo does not emit an availability change for an empty track list.
-      if (payload.availableAudioTracks.length === 0) audioLabel = null;
-      if (payload.availableSubtitleTracks.length === 0) subtitle = null;
+      if (payload.availableAudioTracks?.length === 0) audioLabel = null;
+      if (payload.availableSubtitleTracks?.length === 0) subtitle = null;
       publishAppliedTracks();
     });
 
@@ -1326,9 +1343,7 @@ export default function PlayerScreen() {
     if (loadedKey !== showKey) return;
     if (showKey !== null) {
       preShowRateRef.current ??= rate;
-      // The global settings read can finish after the show's row loads.
-      const sessionRate = !rememberSpeed && showRateAppliedRef.current ? preShowRateRef.current : rate;
-      handleCycleRate(resolveRate(showPrefs.prefs, sessionRate, rememberSpeed), true);
+      handleCycleRate(resolveRate(showPrefs.prefs, preShowRateRef.current, rememberSpeed), true);
       showRateAppliedRef.current = rememberSpeed && (showRateAppliedRef.current || showPrefs.prefs.rate !== null);
     } else if (preShowRateRef.current !== null) {
       handleCycleRate(preShowRateRef.current, true);
@@ -1435,11 +1450,12 @@ export default function PlayerScreen() {
     if (zoomHudTimerRef.current) clearTimeout(zoomHudTimerRef.current);
   }, []);
 
-  // Spec: NULL for fit, mode string otherwise.
+  // Store explicit Fit for show episodes so it overrides the show preference.
   const persistDisplayMode = useCallback(
     (mode: DisplayMode) => {
       if (!canPersistRef.current) return;
-      setDisplayMode(db, currentVideoIdRef.current, mode === 'fit' ? null : mode, Date.now()).catch(() => {});
+      const storedMode = mode === 'fit' && showKeyRef.current === null ? null : mode;
+      setDisplayMode(db, currentVideoIdRef.current, storedMode, Date.now()).catch(() => {});
     },
     [db],
   );
@@ -1635,6 +1651,7 @@ export default function PlayerScreen() {
     setAbLoop(abLoopRef.current);
     setSkipIntroDismissed(false);
     setSnackbarVisible(false);
+    setShowSheetVisible(false);
     setCreditsNudge(opts?.creditsNudge ?? null);
     setSubtitleTracks([]);
     setAudioTracks([]);
@@ -1715,13 +1732,6 @@ export default function PlayerScreen() {
     transform: [{ scale: zoomScale.value }],
   }));
 
-  const anySheetOpen =
-    tracksSheetVisible ||
-    showSheetVisible ||
-    sleepSheetVisible ||
-    noteSheetFor !== null ||
-    subtitleSearchVisible ||
-    showStorageSheet;
   // Only arm Android auto-enter PiP while this screen is focused, actively
   // playing, and no modal sheet is up — pausing or navigating away immediately
   // disarms auto-enter so swiping home never shrinks the rest of the app.
@@ -1869,6 +1879,8 @@ export default function PlayerScreen() {
                         player.currentTime = 0;
                         setPositionSec(0);
                         lastPositionSecRef.current = 0;
+                        openingSeekSecRef.current = null;
+                        openedPastMarkRef.current = false;
                       }, 'resumeRestart');
                     }}
                   />

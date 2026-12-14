@@ -210,7 +210,9 @@ export function TracksSheet({
               label="Off"
               isActive={subtitles.active === null}
               onPress={() => {
+                const wasExternalOnly = subtitles.active !== null && activeSubtitle === null;
                 subtitles.clearSubtitle();
+                if (wasExternalOnly) onUserSelectSubtitle(null, -1);
                 onClose();
               }}
               colors={colors}

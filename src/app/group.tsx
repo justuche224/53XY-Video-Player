@@ -59,7 +59,7 @@ export default function GroupDetailScreen() {
   const [showSheetVisible, setShowSheetVisible] = useState(false);
   const group = useMemo(() => groups.find((g) => g.key === key), [groups, key]);
   const show = group?.kind === 'name' && group.items.length >= 2 ? group : null;
-  const showPrefs = useShowPrefs(show?.key ?? null);
+  const showPrefs = useShowPrefs(showSheetVisible ? show?.key ?? null : null);
   const seasonRows = useMemo(
     () => buildSeasonRows(group?.items ?? [], progress, collapsedSeasons),
     [group?.items, progress, collapsedSeasons],
