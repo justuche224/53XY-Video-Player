@@ -50,7 +50,10 @@ export function decideEmbeddedSubtitle<T extends TrackLike>(
   tracks: T[],
   videoChoice: { id: string | null; userSet: boolean },
   show: ShowPrefs,
+  hasExternalFile: boolean = false,
 ): SubtitleDecision {
+  if (hasExternalFile) return { kind: 'off' };
+
   const { id, userSet } = videoChoice;
   const videoDecision: SubtitleDecision = id === EMBEDDED_SUBTITLE_OFF
     ? { kind: 'off' }

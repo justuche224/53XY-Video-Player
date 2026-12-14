@@ -80,15 +80,17 @@ const english = { language: 'en', name: null, index: null };
 const french = { language: 'fr', name: null, index: null };
 
 test.each([
-  ['b', true, 'off', { kind: 'track', id: 'b' }],
-  ['__off__', true, null, { kind: 'off' }],
-  ['b', false, 'off', { kind: 'off' }],
-  ['b', false, english, { kind: 'track', id: 'a' }],
-  ['b', false, null, { kind: 'track', id: 'b' }],
-  [null, false, french, { kind: 'default' }],
-  ['gone', true, null, { kind: 'default' }],
-] as const)('resolves subtitle choice %s, user set %s, show choice %j', (id, userSet, subtitle, expected) => {
-  expect(decideEmbeddedSubtitle(subtitles, { id, userSet }, { ...EMPTY_SHOW_PREFS, subtitle })).toEqual(expected);
+  ['b', true, 'off', false, { kind: 'track', id: 'b' }],
+  ['__off__', true, null, false, { kind: 'off' }],
+  ['b', false, 'off', false, { kind: 'off' }],
+  ['b', false, english, false, { kind: 'track', id: 'a' }],
+  ['b', false, null, false, { kind: 'track', id: 'b' }],
+  [null, false, french, false, { kind: 'default' }],
+  ['gone', true, null, false, { kind: 'default' }],
+  ['b', true, null, true, { kind: 'off' }],
+  [null, false, english, true, { kind: 'off' }],
+] as const)('resolves subtitle choice %s, user set %s, show choice %j, external file %s', (id, userSet, subtitle, hasExternalFile, expected) => {
+  expect(decideEmbeddedSubtitle(subtitles, { id, userSet }, { ...EMPTY_SHOW_PREFS, subtitle }, hasExternalFile)).toEqual(expected);
 });
 
 test.each([

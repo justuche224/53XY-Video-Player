@@ -20,6 +20,7 @@ import {
   getDisplayMode,
   getEmbeddedSubtitleChoice,
   getProgressForVideo,
+  getSubtitlePrefs,
   setDisplayMode,
   setEmbeddedSubtitleId,
   upsertProgress,
@@ -996,16 +997,18 @@ export default function PlayerScreen() {
       Promise.all([
         canPersistRef.current ? getEmbeddedSubtitleChoice(db, id) : { id: null, userSet: false },
         key ? getShowPrefs(db, key) : EMPTY_SHOW_PREFS,
+        canPersistRef.current ? getSubtitlePrefs(db, id) : { uri: null },
       ])
-        .then(([videoChoice, prefs]) => {
+        .then(([videoChoice, prefs, externalPrefs]) => {
           if (cancelled || userSelectedSubtitleRef.current) return;
-          const decision = decideEmbeddedSubtitle(tracks, videoChoice, prefs);
+          const hasExternalFile = externalPrefs.uri !== null;
+          const decision = decideEmbeddedSubtitle(tracks, videoChoice, prefs, hasExternalFile);
           const perVideoWins = videoChoice.userSet &&
             decideEmbeddedSubtitle(tracks, videoChoice, EMPTY_SHOW_PREFS).kind !== 'default';
           ignoreIfReleased(() => {
             if (decision.kind === 'off') {
               player.subtitleTrack = null;
-              if (!perVideoWins && prefs.subtitle === 'off') subtitle = 'off';
+              if (!hasExternalFile && !perVideoWins && prefs.subtitle === 'off') subtitle = 'off';
             } else {
               const track = decision.kind === 'track'
                 ? tracks.find((item) => item.id === decision.id) ?? tracks[0]
