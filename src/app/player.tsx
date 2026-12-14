@@ -38,6 +38,7 @@ import {
   cycleMode, isDisplayMode, maxPinchScale, modeLabel, restingScale, snapZoom,
   type DisplayMode, type ZoomState,
 } from '@/player/zoom';
+import { readResumeRewind } from '@/player/player-prefs';
 import { resumeTargetMs, shouldResume } from '@/player/resume';
 import { ignoreIfReleased } from '@/player/released-object';
 import { seekTarget, tapZone } from '@/player/seek';
@@ -231,9 +232,7 @@ export default function PlayerScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uri]);
 
-  const { doubleTapSec, boostRate, rememberSpeed, resumeRewind, skipIntroSec } = usePlayerPrefs();
-  const resumeRewindRef = useRef(resumeRewind);
-  resumeRewindRef.current = resumeRewind;
+  const { doubleTapSec, boostRate, rememberSpeed, skipIntroSec } = usePlayerPrefs();
   const introSec = resolveIntroSec(skipIntroSec, showPrefs.prefs);
   const { spacing, radius } = useTheme();
   const [rate, setRate] = useState(1);
@@ -539,10 +538,12 @@ export default function PlayerScreen() {
     let cancelled = false;
     (async () => {
       try {
-        const saved = await getProgressForVideo(db, videoId);
+        const [saved, resumeRewind] = await Promise.all([
+          getProgressForVideo(db, videoId),
+          readResumeRewind(db),
+        ]);
         if (cancelled) return;
         if (saved && shouldResume(saved.positionMs, saved.percent)) {
-          const resumeRewind = resumeRewindRef.current;
           const targetMs = resumeTargetMs(saved.positionMs, Date.now() - saved.lastPlayedAt, resumeRewind);
           const targetSec = targetMs / 1000;
           ignoreIfReleased(() => {

@@ -1,3 +1,6 @@
+import type { SQLiteDatabase } from 'expo-sqlite';
+
+import { getSetting } from '@/db/settings-repo';
 import {
   BOOST_RATE_OPTIONS,
   DEFAULT_PLAYER_PREFS,
@@ -8,8 +11,32 @@ import {
   parseRememberSpeed,
   parseResumeRewind,
   parseSkipIntroSec,
+  readResumeRewind,
   shouldShowSkipIntro,
 } from '../player-prefs';
+
+jest.mock('@/db/settings-repo', () => ({ getSetting: jest.fn() }));
+
+describe('readResumeRewind', () => {
+  const db = {} as SQLiteDatabase;
+  const get = getSetting as jest.Mock;
+
+  it('defaults to on when unset', async () => {
+    get.mockResolvedValueOnce(null);
+    await expect(readResumeRewind(db)).resolves.toBe(true);
+    expect(get).toHaveBeenCalledWith(db, 'player.resumeRewind');
+  });
+
+  it('is off when stored off', async () => {
+    get.mockResolvedValueOnce('false');
+    await expect(readResumeRewind(db)).resolves.toBe(false);
+  });
+
+  it('falls back to on when the read fails', async () => {
+    get.mockRejectedValueOnce(new Error('boom'));
+    await expect(readResumeRewind(db)).resolves.toBe(true);
+  });
+});
 
 describe('player preferences', () => {
   it('defines the supported options and defaults', () => {

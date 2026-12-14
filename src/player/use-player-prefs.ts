@@ -10,6 +10,7 @@ import {
   parseRememberSpeed,
   parseResumeRewind,
   parseSkipIntroSec,
+  playerPrefSettingKey,
   type PlayerPrefs,
 } from './player-prefs';
 
@@ -25,7 +26,7 @@ const PARSERS: { [K in PrefKey]: (value: string | null) => PlayerPrefs[K] } = {
 
 const PREF_KEYS = Object.keys(PARSERS) as PrefKey[];
 
-const settingKey = (name: PrefKey) => `player.${name}`;
+const settingKey = playerPrefSettingKey;
 
 export function usePlayerPrefs() {
   const db = useSQLiteContext();
