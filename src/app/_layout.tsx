@@ -176,6 +176,40 @@ function useSplashWatchdog(timeoutMs = 5000) {
   }, [timeoutMs]);
 }
 
+/**
+ * Holds `initialIntentResolved` below `SQLiteProvider`: `expo-sqlite`'s
+ * `SQLiteProvider` wraps itself in a `React.memo` comparator that intentionally
+ * ignores `children`, so any state owned above it (in `RootLayout`) never
+ * propagates new props to descendants once the provider has mounted.
+ */
+function RootShell() {
+  const [initialIntentResolved, setInitialIntentResolved] = useState(false);
+  const handleInitialIntentResolved = useCallback(() => setInitialIntentResolved(true), []);
+
+  return (
+    <>
+      <SplashGate initialIntentResolved={initialIntentResolved} />
+      <LibraryOnboardingGate initialIntentResolved={initialIntentResolved} />
+      <ThemedStatusBar />
+      <ThumbnailSweep />
+      <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
+        <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="group" />
+        <Stack.Screen name="player" options={{ animation: 'default' }} />
+        <Stack.Screen name="playlist" />
+        <Stack.Screen name="moment" />
+        <Stack.Screen name="add-to-playlist" />
+        <Stack.Screen name="settings/player" />
+        <Stack.Screen name="settings/library-filters" />
+        <Stack.Screen name="settings/hidden-folders" />
+        <Stack.Screen name="settings/about" />
+      </Stack>
+      <ExternalIntentHandler onInitialIntentResolved={handleInitialIntentResolved} />
+    </>
+  );
+}
+
 export default function RootLayout() {
   // `error` is non-null when a font fails to load (bad network on first run,
   // corrupt cache, etc). Previously only `fontsLoaded` gated the return below,
@@ -183,8 +217,6 @@ export default function RootLayout() {
   // forever — a permanently blank app behind a splash that never hides.
   // Degrading to system fonts on failure is strictly better than a brick.
   const [fontsLoaded, fontsError] = useFonts({ SpaceGrotesk_600SemiBold, SpaceGrotesk_700Bold });
-  const [initialIntentResolved, setInitialIntentResolved] = useState(false);
-  const handleInitialIntentResolved = useCallback(() => setInitialIntentResolved(true), []);
   useSplashWatchdog();
 
   if (!fontsLoaded && !fontsError) return null;
@@ -198,24 +230,7 @@ export default function RootLayout() {
               <MediaAccessProvider>
                 <GatedLibraryProvider>
                   <ThemeProvider>
-                    <SplashGate initialIntentResolved={initialIntentResolved} />
-                    <LibraryOnboardingGate initialIntentResolved={initialIntentResolved} />
-                    <ThemedStatusBar />
-                    <ThumbnailSweep />
-                    <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
-                      <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
-                      <Stack.Screen name="(tabs)" />
-                      <Stack.Screen name="group" />
-                      <Stack.Screen name="player" options={{ animation: 'default' }} />
-                      <Stack.Screen name="playlist" />
-                      <Stack.Screen name="moment" />
-                      <Stack.Screen name="add-to-playlist" />
-                      <Stack.Screen name="settings/player" />
-                      <Stack.Screen name="settings/library-filters" />
-                      <Stack.Screen name="settings/hidden-folders" />
-                      <Stack.Screen name="settings/about" />
-                    </Stack>
-                    <ExternalIntentHandler onInitialIntentResolved={handleInitialIntentResolved} />
+                    <RootShell />
                   </ThemeProvider>
                 </GatedLibraryProvider>
               </MediaAccessProvider>
