@@ -45,6 +45,8 @@ import { usePictureInPicture } from '@/player/use-pip';
 import { useAutoplayNext } from '@/player/use-autoplay-next';
 import { shouldShowSkipIntro } from '@/player/player-prefs';
 import { usePlayerPrefs } from '@/player/use-player-prefs';
+import { resolveDisplayMode, resolveIntroSec, resolveRate, resolveShowKey } from '@/player/show-prefs';
+import { useShowPrefs } from '@/player/use-show-prefs';
 import { usePreviewStrip } from '@/player/use-preview-strip';
 import { shouldAutoplayNext, AUTOPLAY_COUNTDOWN_SEC } from '@/player/autoplay-next';
 import { badgeMinutes, fadeVolume, remainingSec, type SleepTimer } from '@/player/sleep-timer';
@@ -133,6 +135,14 @@ export default function PlayerScreen() {
   // ── Group / playlist ────────────────────────────────────────────────────
   const groupMode = mode === 'folder' ? 'folder' : 'name';
   const { groups } = useGroups(groupMode);
+  const nameGroups = useGroups('name').groups;
+  const showKey = useMemo(
+    () => isExternal ? null : resolveShowKey(videoId, nameGroups),
+    [isExternal, videoId, nameGroups],
+  );
+  const showTitle = nameGroups.find((g) => g.kind === 'name' && g.key === showKey)?.title ?? null;
+  const showPrefs = useShowPrefs(showKey);
+  const { loadedKey, patch: patchShow } = showPrefs;
 
   const group = groupKey
     ? groups.find((g) => g.key === groupKey) ?? null
@@ -208,8 +218,11 @@ export default function PlayerScreen() {
   }, [uri]);
 
   const { doubleTapSec, boostRate, rememberSpeed, skipIntroSec } = usePlayerPrefs();
+  const introSec = resolveIntroSec(skipIntroSec, showPrefs.prefs);
   const { spacing, radius } = useTheme();
   const [rate, setRate] = useState(1);
+  const preShowRateRef = useRef<number | null>(null);
+  const showRateAppliedRef = useRef(false);
   const player = useVideoPlayer(source, (p) => {
     p.playbackRate = rememberSpeed ? rate : 1;
     p.timeUpdateEventInterval = 1;
@@ -498,20 +511,29 @@ export default function PlayerScreen() {
     return () => sub.remove();
   }, [player, videoId]);
 
-  // Apply the persisted display mode (spec: written only when ≠ fit).
+  const userSetZoomRef = useRef(false);
   useEffect(() => {
-    let cancelled = false;
+    userSetZoomRef.current = false;
     setZoomState({ kind: 'mode', mode: 'fit' });
-    if (!canPersistRef.current) return;
+  }, [db, videoId]);
+
+  // Restore once the active show's fallback is available.
+  useEffect(() => {
+    if (!canPersistRef.current || loadedKey !== showKey) return;
+    let cancelled = false;
     getDisplayMode(db, videoId)
-      .then((m) => {
-        if (!cancelled && isDisplayMode(m)) setZoomState({ kind: 'mode', mode: m });
+      .then((videoMode) => {
+        if (cancelled || (showKey !== null && userSetZoomRef.current)) return;
+        const mode = resolveDisplayMode(videoMode, showPrefs.prefs);
+        if (isDisplayMode(mode)) setZoomState({ kind: 'mode', mode });
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [db, videoId]);
+    // Capture the prefs at restore time. Optimistic UI writes already updated zoom.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [db, videoId, showKey, loadedKey]);
 
   // Saved moments for this video: drawn as ticks on the seekbar, surfaced in
   // the scrub preview bubble, and navigable via prev/next moment pills.
@@ -1100,16 +1122,44 @@ export default function PlayerScreen() {
   function handleSkipIntro() {
     const position = lastPositionSecRef.current;
     const duration = lastDurationSecRef.current;
-    if (!shouldShowSkipIntro(position, duration, skipIntroSec, skipIntroDismissed)) return;
-    handleSeek(seekTarget(position, skipIntroSec, duration));
+    if (!shouldShowSkipIntro(position, duration, introSec, skipIntroDismissed)) return;
+    handleSeek(seekTarget(position, introSec, duration));
     setSkipIntroDismissed(true);
   }
 
-  function handleCycleRate(newRate: number) {
+  function handleCycleRate(newRate: number, preserveBoost = false) {
     ignoreIfReleased(() => {
-      player.playbackRate = newRate;
+      if (preserveBoost && boostingRef.current) {
+        boostPrevRateRef.current = newRate;
+      } else {
+        player.playbackRate = newRate;
+      }
       setRate(newRate);
     }, 'handleCycleRate');
+  }
+
+  useEffect(() => {
+    if (loadedKey !== showKey) return;
+    if (showKey !== null) {
+      preShowRateRef.current ??= rate;
+      // The global settings read can finish after the show's row loads.
+      const sessionRate = !rememberSpeed && showRateAppliedRef.current ? preShowRateRef.current : rate;
+      handleCycleRate(resolveRate(showPrefs.prefs, sessionRate, rememberSpeed), true);
+      showRateAppliedRef.current = rememberSpeed && (showRateAppliedRef.current || showPrefs.prefs.rate !== null);
+    } else if (preShowRateRef.current !== null) {
+      handleCycleRate(preShowRateRef.current, true);
+      preShowRateRef.current = null;
+      showRateAppliedRef.current = false;
+    }
+    // A new player for the same show starts at rate. User changes already update it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showKey, loadedKey, rememberSpeed]);
+
+  function handleUserRate(newRate: number) {
+    if (showKey !== null) preShowRateRef.current ??= rate;
+    handleCycleRate(newRate);
+    showRateAppliedRef.current = false;
+    if (rememberSpeed) patchShow({ rate: newRate });
   }
 
   // ── Gesture handlers ─────────────────────────────────────────────────────
@@ -1257,24 +1307,28 @@ export default function PlayerScreen() {
       if (!pinchActiveRef.current) return;
       pinchActiveRef.current = false;
       const snapped = snapZoom(scale, screen, naturalSize, pixelRatio);
+      userSetZoomRef.current = true;
       setZoomState(snapped);
       if (snapped.kind === 'mode') {
         flashZoomLabel(modeLabel(snapped.mode));
         persistDisplayMode(snapped.mode);
+        patchShow({ displayMode: snapped.mode });
       } else {
         setZoomHud(null);
       }
       // The apply-effect animates zoomScale to the snapped target.
     },
-    [screen, naturalSize, pixelRatio, flashZoomLabel, persistDisplayMode],
+    [screen, naturalSize, pixelRatio, flashZoomLabel, persistDisplayMode, patchShow],
   );
 
   const handleCycleDisplayMode = useCallback(() => {
     const next = cycleMode(displayMode, naturalSize !== null);
+    userSetZoomRef.current = true;
     setZoomState({ kind: 'mode', mode: next });
     flashZoomLabel(modeLabel(next));
     persistDisplayMode(next);
-  }, [displayMode, naturalSize, flashZoomLabel, persistDisplayMode]);
+    patchShow({ displayMode: next });
+  }, [displayMode, naturalSize, flashZoomLabel, persistDisplayMode, patchShow]);
 
   // ── Pan gesture handlers ─────────────────────────────────────────────────
   const handlePanStart = useCallback(() => {
@@ -1558,7 +1612,7 @@ export default function PlayerScreen() {
                 hasNext={next !== null}
               />
               <View pointerEvents="box-none">
-                {shouldShowSkipIntro(positionSec, durationSec, skipIntroSec, skipIntroDismissed) && (
+                {shouldShowSkipIntro(positionSec, durationSec, introSec, skipIntroDismissed) && (
                   <PlayerPressableScale
                     onPress={handleSkipIntro}
                     style={[
@@ -1578,7 +1632,7 @@ export default function PlayerScreen() {
                   durationSec={durationSec}
                   rate={rate}
                   onSeek={handleSeek}
-                  onCycleRate={handleCycleRate}
+                  onCycleRate={handleUserRate}
                   previewFor={previewFor}
                   momentNoteFor={!isExternal && videoMoments.length > 0 ? momentNoteFor : undefined}
                   displayMode={displayMode}
