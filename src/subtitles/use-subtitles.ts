@@ -59,6 +59,15 @@ export interface UseSubtitles {
   pickSecondaryFromFile: () => Promise<void>;
   clearSecondarySubtitle: () => void;
   requestAccess: () => Promise<void>;
+  /** The sidecar file auto-detect would pick for this video (device language
+   *  first), whether or not auto-load is suppressed; null when there is none. */
+  autoPickUri: string | null;
+  /** Load and display this sidecar file for the moment only: nothing is
+   *  written to the database or to show memory. */
+  showTemporary: (uri: string) => Promise<void>;
+  /** Hide the file `showTemporary` loaded, again without writing anything.
+   *  A no-op once any other load, clear or video change has happened since. */
+  clearTemporary: () => void;
 }
 
 function joinUri(folderUri: string, relativePath: string): string {
@@ -79,7 +88,7 @@ function joinUri(folderUri: string, relativePath: string): string {
  * present in this repo), works identically on old and new architecture, and
  * needs no new dependency. 'en' remains the final fallback if it ever throws.
  */
-function deviceLanguage(): string {
+export function deviceLanguage(): string {
   try {
     const locale = Intl.DateTimeFormat().resolvedOptions().locale;
     return locale.replace('_', '-').split('-')[0].toLowerCase();
@@ -696,6 +705,47 @@ export function useSubtitles({
     }
   }, [applyLoad]);
 
+  const autoPickUri = useMemo(() => {
+    if (!folderUri) return null;
+    const pick = pickAutoLoad(candidates, deviceLanguage());
+    return pick ? joinUri(folderUri, pick.relativePath) : null;
+  }, [candidates, folderUri]);
+
+  // The load sequence number `showTemporary` started, or null. `clearTemporary`
+  // only acts while that number is still current: any later load, clear or
+  // video change bumps loadSeqRef, and then the screen holds the user's (or
+  // the restore's) subtitles, not the temporary ones.
+  const temporarySeqRef = useRef<number | null>(null);
+
+  const showTemporary = useCallback(
+    async (uri: string) => {
+      const seq = ++loadSeqRef.current;
+      temporarySeqRef.current = seq;
+      const matched = folderUri
+        ? candidates.find((c) => joinUri(folderUri, c.relativePath) === uri)
+        : undefined;
+      await applyLoad(
+        uri,
+        matched?.name ?? subtitleDisplayName(uri),
+        false,
+        matched?.relativePath ?? null,
+        () => loadSeqRef.current !== seq,
+      );
+    },
+    [folderUri, candidates, applyLoad],
+  );
+
+  const clearTemporary = useCallback(() => {
+    const seq = temporarySeqRef.current;
+    temporarySeqRef.current = null;
+    if (seq === null || loadSeqRef.current !== seq) return;
+    loadSeqRef.current += 1;
+    setCues(null);
+    setActive(null);
+    setActiveText('');
+    shownRef.current = '';
+  }, []);
+
   const requestAccess = useCallback(async () => {
     await openAllFilesAccessSettings();
   }, []);
@@ -725,5 +775,8 @@ export function useSubtitles({
     pickSecondaryFromFile,
     clearSecondarySubtitle,
     requestAccess,
+    autoPickUri,
+    showTemporary,
+    clearTemporary,
   };
 }

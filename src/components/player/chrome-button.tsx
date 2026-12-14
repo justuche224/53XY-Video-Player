@@ -21,6 +21,7 @@ export function ChromeButton({
   disabled,
   size = 40,
   style,
+  accessibilityLabel,
   children,
 }: {
   onPress?: () => void;
@@ -28,12 +29,15 @@ export function ChromeButton({
   /** Chip diameter in dp. */
   size?: number;
   style?: StyleProp<ViewStyle>;
+  /** Spoken name for the icon-only chip. */
+  accessibilityLabel?: string;
   children: ReactNode;
 }) {
   return (
     <PlayerPressableScale
       onPress={onPress}
       disabled={disabled}
+      accessibilityLabel={accessibilityLabel}
       style={[
         {
           width: size,

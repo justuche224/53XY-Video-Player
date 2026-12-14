@@ -48,6 +48,10 @@ interface BottomBarProps {
   abLoopLabel?: string;
   abLoopActive?: boolean;
   onToggleAbLoop?: () => void;
+  /** "What did they say?": rewind 10s with subtitles on for that line. Omit to hide the button. */
+  onReplayLine?: () => void;
+  /** True while the button's temporary subtitles are showing. */
+  replayLineActive?: boolean;
 }
 
 export function BottomBar({
@@ -68,6 +72,8 @@ export function BottomBar({
   abLoopLabel,
   abLoopActive,
   onToggleAbLoop,
+  onReplayLine,
+  replayLineActive,
 }: BottomBarProps) {
   const { colors, spacing, radius } = useTheme();
 
@@ -115,6 +121,15 @@ export function BottomBar({
                 </PlayerPressableScale>
               )}
             </View>
+          )}
+          {onReplayLine && (
+            <ChromeButton onPress={onReplayLine} size={36} accessibilityLabel="What did they say?">
+              <MaterialIcons
+                name="hearing"
+                size={20}
+                color={replayLineActive ? colors.primary : '#fff'}
+              />
+            </ChromeButton>
           )}
           {onToggleAbLoop && (
             <PlayerPressableScale

@@ -20,11 +20,15 @@ export function PlayerPressableScale({
   disabled,
   children,
   style,
+  accessibilityLabel,
 }: {
   onPress?: () => void;
   disabled?: boolean;
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
+  /** Spoken name for an icon-only button. When given, the chip is exposed to
+   *  assistive tech as one button with this label. */
+  accessibilityLabel?: string;
 }) {
   const scale = useSharedValue(1);
   const animatedStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
@@ -64,7 +68,13 @@ export function PlayerPressableScale({
 
   return (
     <GestureDetector gesture={tap}>
-      <Animated.View style={[style, animatedStyle]}>{children}</Animated.View>
+      <Animated.View
+        style={[style, animatedStyle]}
+        accessible={accessibilityLabel !== undefined ? true : undefined}
+        accessibilityRole={accessibilityLabel !== undefined ? 'button' : undefined}
+        accessibilityLabel={accessibilityLabel}>
+        {children}
+      </Animated.View>
     </GestureDetector>
   );
 }

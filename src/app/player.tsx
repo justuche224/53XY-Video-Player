@@ -40,6 +40,15 @@ import {
 } from '@/player/zoom';
 import { readResumeRewind } from '@/player/player-prefs';
 import { resumeTargetMs, shouldResume } from '@/player/resume';
+import {
+  endReplay,
+  pickReplaySource,
+  pressReplay,
+  REPLAY_IDLE,
+  tickReplay,
+  type ReplaySource,
+  type ReplayState,
+} from '@/player/replay-line';
 import { ignoreIfReleased } from '@/player/released-object';
 import { seekTarget, tapZone } from '@/player/seek';
 import { doubleTapAction } from '@/player/double-tap';
@@ -84,7 +93,7 @@ import { PlayerToast } from '@/components/player/player-toast';
 import { PlayerPressableScale } from '@/components/player/player-pressable-scale';
 import { ChromeButton } from '@/components/player/chrome-button';
 import { SystemVolume } from '@/native/system-volume';
-import { useSubtitles } from '@/subtitles/use-subtitles';
+import { deviceLanguage, useSubtitles } from '@/subtitles/use-subtitles';
 import { useSubtitleStyle } from '@/subtitles/use-subtitle-style';
 import { SubtitleOverlay } from '@/components/player/subtitle-overlay';
 import { SubtitleDelayBar } from '@/components/player/subtitle-delay-bar';
@@ -682,6 +691,53 @@ export default function PlayerScreen() {
     return () => clearInterval(timer);
   }, [abLoop.kind, checkAbLoop]);
 
+  // ── "What did they say?" (replay the last line with subtitles) ──────────
+  // The state machine lives in a ref (read by the timeUpdate listener without
+  // re-subscribing); replayLineActive only drives the button tint. The
+  // temporary subtitle switch never goes through onUserSelectSubtitle /
+  // onUserPickExternal or the hook's persisting loaders, so nothing about it
+  // is saved — not per video, not to show memory.
+  const replayRef = useRef<ReplayState>(REPLAY_IDLE);
+  const [replayLineActive, setReplayLineActive] = useState(false);
+  const noSubtitlesToastForRef = useRef<string | null>(null);
+  const { clearTemporary: clearTemporarySubtitle } = subtitles;
+
+  const disableReplaySource = useCallback(
+    (source: ReplaySource) => {
+      if (source.kind === 'embedded') {
+        ignoreIfReleased(() => {
+          // Only the track the button turned on: anything else showing now
+          // was put there by someone else and is not ours to turn off.
+          if (player.subtitleTrack?.id === source.trackId) player.subtitleTrack = null;
+        }, 'replayLineOff');
+      } else {
+        clearTemporarySubtitle();
+      }
+    },
+    [player, clearTemporarySubtitle],
+  );
+  const disableReplaySourceRef = useRef(disableReplaySource);
+  useEffect(() => {
+    disableReplaySourceRef.current = disableReplaySource;
+  }, [disableReplaySource]);
+
+  const endReplayLine = useCallback(
+    (reason: 'user-subtitle' | 'seek' | 'video-change') => {
+      if (replayRef.current.kind === 'idle') return;
+      const { state, disable } = endReplay(replayRef.current, reason);
+      replayRef.current = state;
+      setReplayLineActive(false);
+      if (disable) disableReplaySourceRef.current(disable);
+    },
+    [],
+  );
+
+  // A new video (or leaving the screen) ends the temporary subtitles. The
+  // cleanup closes over the outgoing player, so the embedded turn-off lands on
+  // the player that showed it (a no-op once released); the external one is a
+  // no-op once the hook's per-video reset has started a new load sequence.
+  useEffect(() => () => endReplayLine('video-change'), [videoId, player, endReplayLine]);
+
   // timeUpdate subscription: throttled progress writes + position sync
   useEffect(() => {
     const subscription = player.addListener(
@@ -691,6 +747,12 @@ export default function PlayerScreen() {
         if (loopBackTarget(abLoopRef.current, payload.currentTime) !== null && checkAbLoop()) return;
         setPositionSec(payload.currentTime);
         lastPositionSecRef.current = payload.currentTime;
+        const replayTick = tickReplay(replayRef.current, payload.currentTime);
+        if (replayTick.disable) {
+          replayRef.current = replayTick.state;
+          setReplayLineActive(false);
+          disableReplaySourceRef.current(replayTick.disable);
+        }
         if (player.duration) {
           setDurationSec(player.duration);
           lastDurationSecRef.current = player.duration;
@@ -1045,6 +1107,7 @@ export default function PlayerScreen() {
   } | null>(null);
 
   function onUserSelectSubtitle(track: SubtitleTrack | null, index: number) {
+    endReplayLine('user-subtitle');
     userSelectedSubtitleRef.current = true;
     if (canPersist) {
       setEmbeddedSubtitleId(db, videoId, track?.id ?? EMBEDDED_SUBTITLE_OFF, Date.now(), true)
@@ -1059,6 +1122,7 @@ export default function PlayerScreen() {
   }
 
   function onUserPickExternal() {
+    endReplayLine('user-subtitle');
     userSelectedSubtitleRef.current = true;
     if (showPrefs.prefs.subtitle === 'off') patchShow({ subtitle: null });
   }
@@ -1290,18 +1354,28 @@ export default function PlayerScreen() {
     [player],
   );
 
+  // Every seek the user asks for ends the replay-line subtitles. The button's
+  // own rewind calls handleSeek directly, so it never lands here.
+  const handleUserSeek = useCallback(
+    (sec: number) => {
+      endReplayLine('seek');
+      handleSeek(sec);
+    },
+    [endReplayLine, handleSeek],
+  );
+
   const handleJumpMoment = useCallback(
     (dir: 'prev' | 'next') => {
       const target = adjacentMoment(videoMoments, lastPositionSecRef.current, dir);
       if (target) {
         const sec = target.positionMs / 1000;
-        handleSeek(sec);
+        handleUserSeek(sec);
         showToast(target.note ? target.note : `Moment · ${formatTime(sec)}`);
       } else {
         showToast(dir === 'next' ? 'No next moment' : 'No previous moment');
       }
     },
-    [videoMoments, handleSeek, showToast],
+    [videoMoments, handleUserSeek, showToast],
   );
 
   const handlePrevMoment = useCallback(() => handleJumpMoment('prev'), [handleJumpMoment]);
@@ -1330,11 +1404,55 @@ export default function PlayerScreen() {
     }
   }
 
+  function handleReplayLine() {
+    // Live position, as for the A-B toggle: the cached one can be a second stale.
+    let position = lastPositionSecRef.current;
+    ignoreIfReleased(() => {
+      const live = player.currentTime;
+      if (Number.isFinite(live)) position = live;
+    }, 'handleReplayLine');
+    const subtitlesShowing = activeSubtitle !== null || subtitles.active !== null;
+    const source = pickReplaySource({
+      // expo-video types `id` as optional; a track without one could not be
+      // found again to turn on, so it is not offered.
+      tracks: subtitleTracks.flatMap((track) =>
+        track.id === undefined
+          ? []
+          : [{ id: track.id, language: track.language ?? null, name: track.name ?? null }],
+      ),
+      showSubtitle: showPrefs.prefs.subtitle,
+      deviceLanguage: deviceLanguage(),
+      sidecarUri: subtitles.autoPickUri,
+    });
+    const press = pressReplay(replayRef.current, { positionSec: position, subtitlesShowing, source });
+    replayRef.current = press.state;
+    setReplayLineActive(press.state.kind === 'active');
+    // Not handleUserSeek: the button's own rewind must not end what it starts.
+    handleSeek(press.seekToSec);
+
+    const enable = press.enable;
+    if (enable?.kind === 'embedded') {
+      const track = subtitleTracks.find((item) => item.id === enable.trackId);
+      ignoreIfReleased(() => {
+        if (track) player.subtitleTrack = track;
+      }, 'replayLineOn');
+    } else if (enable?.kind === 'external') {
+      void subtitles.showTemporary(enable.uri);
+    }
+
+    if (press.toast === 'on') {
+      showToast('Subtitles on for this line');
+    } else if (press.toast === 'none-available' && noSubtitlesToastForRef.current !== videoId) {
+      noSubtitlesToastForRef.current = videoId;
+      showToast('No subtitles for this video');
+    }
+  }
+
   function handleSkipIntro() {
     const position = lastPositionSecRef.current;
     const duration = lastDurationSecRef.current;
     if (!shouldShowSkipIntro(position, duration, introSec, skipIntroDismissed)) return;
-    handleSeek(seekTarget(position, introSec, duration));
+    handleUserSeek(seekTarget(position, introSec, duration));
     setSkipIntroDismissed(true);
   }
 
@@ -1403,12 +1521,13 @@ export default function PlayerScreen() {
       }
       const delta = zone === 'left' ? -doubleTapSec : doubleTapSec;
       const target = seekTarget(lastPositionSecRef.current, delta, lastDurationSecRef.current);
+      endReplayLine('seek');
       player.currentTime = target;
       setPositionSec(target);
       lastPositionSecRef.current = target;
       setSeekFlash((prev) => ({ kind: zone === 'left' ? 'left' : 'right', nonce: (prev?.nonce ?? 0) + 1 }));
     }, 'handleDoubleTap');
-  }, [player, doubleTapSec]);
+  }, [player, doubleTapSec, endReplayLine]);
 
   const handleBoostStart = useCallback(() => {
     // The long-press matures on the UI thread 350ms after touch-down and then
@@ -1595,6 +1714,7 @@ export default function PlayerScreen() {
     panRef.current.axis = null;
     if (success && axis === 'horizontal') {
       const target = scrubTargetRef.current;
+      endReplayLine('seek');
       // Guarded like the other gesture callbacks: lifting the finger as the
       // screen unmounts would otherwise seek a released player. The HUD teardown
       // below still runs — it must, guard or no guard.
@@ -1606,7 +1726,7 @@ export default function PlayerScreen() {
     }
     setScrubHud(null);
     setLevelHud(null);
-  }, [player]);
+  }, [player, endReplayLine]);
 
   // ── Rotate handler ───────────────────────────────────────────────────────
   // Toggle between auto-rotate and locking to the CURRENT orientation (whatever
@@ -1863,7 +1983,7 @@ export default function PlayerScreen() {
                   positionSec={positionSec}
                   durationSec={durationSec}
                   rate={rate}
-                  onSeek={handleSeek}
+                  onSeek={handleUserSeek}
                   onCycleRate={handleUserRate}
                   previewFor={previewFor}
                   momentNoteFor={!isExternal && videoMoments.length > 0 ? momentNoteFor : undefined}
@@ -1877,6 +1997,8 @@ export default function PlayerScreen() {
                   abLoopLabel={abLoop.kind === 'active' ? 'A⇄B' : abLoop.kind === 'a-set' ? 'A…' : 'A-B'}
                   abLoopActive={abLoop.kind === 'active'}
                   onToggleAbLoop={handleToggleAbLoop}
+                  onReplayLine={locked ? undefined : handleReplayLine}
+                  replayLineActive={replayLineActive}
                 />
               </View>
               {snackbarVisible && (
@@ -1885,6 +2007,7 @@ export default function PlayerScreen() {
                     positionSec={resumePositionSec}
                     onDismiss={() => setSnackbarVisible(false)}
                     onRestart={() => {
+                      endReplayLine('seek');
                       ignoreIfReleased(() => {
                         player.currentTime = 0;
                         setPositionSec(0);
@@ -2028,7 +2151,15 @@ export default function PlayerScreen() {
               audioTracks={audioTracks}
               activeSubtitle={activeSubtitle}
               activeAudio={activeAudio}
-              subtitles={subtitles}
+              subtitles={{
+                ...subtitles,
+                // The external "None" row: a user subtitle choice, so the
+                // replay line ends without turning anything off itself.
+                clearSubtitle: () => {
+                  endReplayLine('user-subtitle');
+                  subtitles.clearSubtitle();
+                },
+              }}
               onUserSelectSubtitle={onUserSelectSubtitle}
               onUserSelectAudio={onUserSelectAudio}
               onUserPickExternal={onUserPickExternal}
@@ -2048,7 +2179,7 @@ export default function PlayerScreen() {
               cues={subtitles.cues}
               delayMs={subtitles.delayMs}
               positionSec={positionSec}
-              onSeek={handleSeek}
+              onSeek={handleUserSeek}
               onClose={closeSubtitleSearch}
             />
           )}
