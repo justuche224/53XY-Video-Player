@@ -132,8 +132,9 @@ export default function OnboardingScreen() {
   const footerRow = (
     <View
       style={{
-        gap: spacing.lg,
+        gap: spacing.sm,
         flexDirection: 'row',
+        flexWrap: 'wrap',
         alignItems: 'center',
         justifyContent: 'space-between',
       }}
@@ -143,40 +144,43 @@ export default function OnboardingScreen() {
     </View>
   );
 
+  const skipButton = last ? null : (
+    <PressableScale
+      onPress={finish}
+      accessibilityRole="button"
+      accessibilityLabel="Skip the tour"
+      style={sideBySideOnboarding ? styles.skipInline : [styles.skip, { right: spacing.xl }]}
+    >
+      <AppText
+        variant="label"
+        color={
+          sideBySideOnboarding
+            ? (colors.onSurfaceVariant ?? colors.onSurface)
+            : (colors.onPrimaryContainer ?? colors.onSurface)
+        }
+      >
+        Skip
+      </AppText>
+    </PressableScale>
+  );
+
   return (
     <Screen>
       {/* `Screen` already applies the safe-area insets — do not add
           useSafeAreaInsets() padding on top of it or they double up. */}
-      <View style={{ flex: 1, paddingBottom: spacing.lg }}>
+      <View style={{ flex: 1, paddingBottom: sideBySideOnboarding ? spacing.md : spacing.lg }}>
         <SlideFrame
           slideKey={slide.key}
           headline={slide.headline}
           body={slide.body}
           frame={frame}
           mockup={<Mockup />}
+          headerRight={sideBySideOnboarding ? skipButton : undefined}
           footer={sideBySideOnboarding ? footerRow : undefined}
         />
 
-        {/* Skip floats over the top-right rather than taking a row of its own. */}
-        {last ? null : (
-          <PressableScale
-            onPress={finish}
-            accessibilityRole="button"
-            accessibilityLabel="Skip the tour"
-            style={[styles.skip, { right: spacing.xl }]}
-          >
-            <AppText
-              variant="label"
-              color={
-                sideBySideOnboarding
-                  ? (colors.onSurfaceVariant ?? colors.onSurface)
-                  : (colors.onPrimaryContainer ?? colors.onSurface)
-              }
-            >
-              Skip
-            </AppText>
-          </PressableScale>
-        )}
+        {/* In portrait, Skip floats over the stage's top-right so the stage starts at y=0. */}
+        {sideBySideOnboarding ? null : skipButton}
 
         {sideBySideOnboarding ? null : (
           <View style={{ paddingHorizontal: spacing.xl, paddingTop: spacing.xl }}>
@@ -190,4 +194,5 @@ export default function OnboardingScreen() {
 
 const styles = StyleSheet.create({
   skip: { position: 'absolute', top: 0, height: 56, minWidth: 44, justifyContent: 'center', alignItems: 'flex-end' },
+  skipInline: { minHeight: 36, minWidth: 44, justifyContent: 'center', alignItems: 'flex-end' },
 });

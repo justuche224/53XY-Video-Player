@@ -25,9 +25,9 @@ export function PhoneScreen({ children }: { children: ReactNode }) {
   const { colors, radius, shadow } = useTheme();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { sideBySideOnboarding } = useLayout();
-  const stageWidth = sideBySideOnboarding ? windowWidth * 0.5 : windowWidth;
+  const stageWidth = sideBySideOnboarding ? windowWidth * 0.42 : windowWidth;
   const width = sideBySideOnboarding
-    ? Math.min(Math.round(stageWidth * 0.72), Math.round(windowHeight * 0.58), 300)
+    ? Math.min(Math.round(stageWidth * 0.76), Math.round(windowHeight * 0.56), 280)
     : Math.min(Math.round(windowWidth * 0.7), 300);
   const scale = width / DESIGN_WIDTH;
 

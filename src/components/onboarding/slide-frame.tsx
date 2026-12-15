@@ -15,8 +15,9 @@ const EASE = Easing.bezier(0.23, 1, 0.32, 1);
  * other screen is tuned against.
  */
 const HERO_HEADLINE = { fontSize: 32, lineHeight: 38, letterSpacing: -0.8 } as const;
-const HERO_HEADLINE_COMPACT = { fontSize: 26, lineHeight: 32, letterSpacing: -0.6 } as const;
+const HERO_HEADLINE_COMPACT = { fontSize: 24, lineHeight: 30, letterSpacing: -0.5 } as const;
 const HERO_BODY = { fontSize: 16, lineHeight: 24 } as const;
+const HERO_BODY_COMPACT = { fontSize: 14, lineHeight: 20 } as const;
 
 /**
  * How a slide's mockup sits on the stage. `phone` is a portrait screen anchored
@@ -51,6 +52,7 @@ export function SlideFrame({
   body,
   mockup,
   frame,
+  headerRight,
   footer,
 }: {
   slideKey: string;
@@ -58,6 +60,8 @@ export function SlideFrame({
   body: string;
   mockup: ReactNode;
   frame: MockupFrame;
+  /** Rendered in normal flow at the top-right of the right column in side-by-side mode. */
+  headerRight?: ReactNode;
   /** Rendered inside the right column when side-by-side layout is active. */
   footer?: ReactNode;
 }) {
@@ -75,8 +79,9 @@ export function SlideFrame({
       : FadeIn.duration(260).easing(EASE);
 
   if (sideBySideOnboarding) {
+    const padX = isShortLandscape ? spacing.lg : spacing.xl;
     return (
-      <View style={styles.splitRoot}>
+      <View key="split" style={styles.splitRoot}>
         <View
           style={[
             styles.stage,
@@ -86,7 +91,7 @@ export function SlideFrame({
               backgroundColor: colors.primaryContainer ?? colors.surfaceContainer ?? colors.surfaceVariant,
               borderTopRightRadius: radius.xl,
               borderBottomRightRadius: radius.xl,
-              paddingHorizontal: frame === 'phone' ? 0 : spacing.lg,
+              paddingHorizontal: frame === 'phone' ? 0 : spacing.md,
             },
           ]}
         >
@@ -94,7 +99,7 @@ export function SlideFrame({
             key={slideKey}
             style={
               frame === 'phone'
-                ? [styles.mockupPhone, { paddingTop: isShortLandscape ? 24 : 44 }]
+                ? [styles.mockupPhoneSplit, { top: isShortLandscape ? 16 : 36 }]
                 : styles.mockupCentered
             }
             entering={enterMockup}
@@ -105,29 +110,41 @@ export function SlideFrame({
         </View>
 
         <View style={styles.splitRight}>
+          {headerRight ? (
+            <View style={[styles.splitHeaderRow, { paddingHorizontal: padX }]}>{headerRight}</View>
+          ) : null}
           <ScrollView
+            style={styles.splitScroll}
             contentContainerStyle={[
               styles.splitCopyScroll,
-              { paddingHorizontal: spacing.xl, paddingVertical: isShortLandscape ? spacing.lg : spacing.xl },
+              {
+                paddingHorizontal: padX,
+                paddingTop: headerRight ? spacing.xs : spacing.lg,
+                paddingBottom: spacing.sm,
+              },
             ]}
             bounces={false}
           >
             <Animated.View
               key={`${slideKey}-copy`}
-              style={{ gap: spacing.sm }}
+              style={{ gap: spacing.xs }}
               entering={reduced ? undefined : FadeIn.duration(220).delay(60)}
               exiting={reduced ? undefined : FadeOut.duration(120)}
             >
               <AppText variant="display" style={isShortLandscape ? HERO_HEADLINE_COMPACT : HERO_HEADLINE}>
                 {headline}
               </AppText>
-              <AppText variant="body" color={colors.onSurfaceVariant ?? colors.onSurface} style={HERO_BODY}>
+              <AppText
+                variant="body"
+                color={colors.onSurfaceVariant ?? colors.onSurface}
+                style={isShortLandscape ? HERO_BODY_COMPACT : HERO_BODY}
+              >
                 {body}
               </AppText>
             </Animated.View>
           </ScrollView>
           {footer ? (
-            <View style={{ paddingHorizontal: spacing.xl, paddingTop: spacing.md }}>{footer}</View>
+            <View style={{ paddingHorizontal: padX, paddingTop: spacing.sm }}>{footer}</View>
           ) : null}
         </View>
       </View>
@@ -135,7 +152,7 @@ export function SlideFrame({
   }
 
   return (
-    <View style={styles.root}>
+    <View key="stack" style={styles.root}>
       <View
         style={[
           styles.stage,
@@ -179,8 +196,10 @@ export function SlideFrame({
 const styles = StyleSheet.create({
   root: { flex: 1 },
   splitRoot: { flex: 1, flexDirection: 'row' },
-  splitStage: { flex: 1 },
-  splitRight: { flex: 1, justifyContent: 'space-between' },
+  splitStage: { width: '42%', flexShrink: 0 },
+  splitRight: { flex: 1, minWidth: 0, justifyContent: 'space-between' },
+  splitHeaderRow: { alignItems: 'flex-end', paddingTop: 4 },
+  splitScroll: { flex: 1 },
   splitCopyScroll: { flexGrow: 1, justifyContent: 'center' },
   stage: { overflow: 'hidden', borderCurve: 'continuous', alignItems: 'center' },
   stagePhone: {},
@@ -189,6 +208,7 @@ const styles = StyleSheet.create({
   // and left to run past the bottom edge, where the stage clips it — so it is
   // always the *top* of the screen that shows, whatever the window height.
   mockupPhone: { position: 'absolute', top: 56, left: 0, right: 0, alignItems: 'center' },
+  mockupPhoneSplit: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   // Cap the composition so a tablet does not stretch a phone-sized frame.
   mockupCentered: { width: '100%', maxWidth: 440, alignItems: 'center' },
 });
