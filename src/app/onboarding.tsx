@@ -21,6 +21,7 @@ import { useMediaAccess } from '@/permissions/media-access-provider';
 import { openAppSettings } from '@/permissions/open-app-settings';
 import { openAllFilesAccessSettings } from '@/subtitles/storage-access';
 import { useTheme } from '@/theme/theme-provider';
+import { useLayout } from '@/theme/use-layout';
 
 const MOCKUPS: Record<SlideKey, { Component: () => ReactNode; frame: MockupFrame }> = {
   welcome: { Component: MockupWelcome, frame: 'phone' },
@@ -33,6 +34,7 @@ const MOCKUPS: Record<SlideKey, { Component: () => ReactNode; frame: MockupFrame
 
 export default function OnboardingScreen() {
   const { colors, spacing } = useTheme();
+  const { sideBySideOnboarding } = useLayout();
   const router = useRouter();
   const { complete } = useOnboarding();
   const { videoAccess, requestVideoAccess, allFilesAccess } = useMediaAccess();
@@ -127,6 +129,20 @@ export default function OnboardingScreen() {
 
   const { Component: Mockup, frame } = MOCKUPS[slide.key];
 
+  const footerRow = (
+    <View
+      style={{
+        gap: spacing.lg,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+      }}
+    >
+      <PagerDots count={SLIDES.length} index={index} />
+      {renderFooterAction()}
+    </View>
+  );
+
   return (
     <Screen>
       {/* `Screen` already applies the safe-area insets — do not add
@@ -138,10 +154,10 @@ export default function OnboardingScreen() {
           body={slide.body}
           frame={frame}
           mockup={<Mockup />}
+          footer={sideBySideOnboarding ? footerRow : undefined}
         />
 
-        {/* Skip floats over the stage's top-right rather than taking a row of
-            its own, so the stage can start at the very top of the screen. */}
+        {/* Skip floats over the top-right rather than taking a row of its own. */}
         {last ? null : (
           <PressableScale
             onPress={finish}
@@ -149,25 +165,24 @@ export default function OnboardingScreen() {
             accessibilityLabel="Skip the tour"
             style={[styles.skip, { right: spacing.xl }]}
           >
-            <AppText variant="label" color={colors.onPrimaryContainer ?? colors.onSurface}>
+            <AppText
+              variant="label"
+              color={
+                sideBySideOnboarding
+                  ? (colors.onSurfaceVariant ?? colors.onSurface)
+                  : (colors.onPrimaryContainer ?? colors.onSurface)
+              }
+            >
               Skip
             </AppText>
           </PressableScale>
         )}
 
-        <View
-          style={{
-            paddingHorizontal: spacing.xl,
-            paddingTop: spacing.xl,
-            gap: spacing.lg,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <PagerDots count={SLIDES.length} index={index} />
-          {renderFooterAction()}
-        </View>
+        {sideBySideOnboarding ? null : (
+          <View style={{ paddingHorizontal: spacing.xl, paddingTop: spacing.xl }}>
+            {footerRow}
+          </View>
+        )}
       </View>
     </Screen>
   );

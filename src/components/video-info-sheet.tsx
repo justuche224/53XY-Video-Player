@@ -3,7 +3,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from './app-text';
 import type { LibraryVideo } from '@/library/types';
+import { adaptiveSheetStyle } from './constrained-container';
 import { useTheme } from '@/theme/theme-provider';
+import { useLayout } from '@/theme/use-layout';
 
 function formatDate(ms: number | null) {
   if (!ms) return null;
@@ -30,6 +32,7 @@ export function VideoInfoSheet({
   onClose: () => void;
 }) {
   const { colors, radius, spacing } = useTheme();
+  const { widthClass } = useLayout();
   const insets = useSafeAreaInsets();
 
   if (!video) return null;
@@ -50,6 +53,7 @@ export function VideoInfoSheet({
         <Pressable
           style={[
             styles.sheet,
+            adaptiveSheetStyle(widthClass !== 'compact'),
             {
               backgroundColor: colors.surface ?? '#1b1b1b',
               borderTopLeftRadius: radius.xl,

@@ -20,6 +20,7 @@ import {
 } from 'react-native';
 
 import { AppBar } from '@/components/app-bar';
+import { adaptiveSheetStyle } from '@/components/constrained-container';
 import { ListItem } from '@/components/list-item';
 import { MomentNoteSheet } from '@/components/player/moment-note-sheet';
 import { PressableScale } from '@/components/pressable-scale';
@@ -42,6 +43,7 @@ import type { Moment } from '@/moments/types';
 import { ClipExporter } from '@/native/clip-exporter';
 import { formatTime } from '@/player/format-time';
 import { useTheme } from '@/theme/theme-provider';
+import { useLayout } from '@/theme/use-layout';
 
 const CLIP_ALBUM = '53XY';
 
@@ -58,6 +60,7 @@ function deleteTempClip(uri: string) {
 export default function MomentScreen() {
   const { momentId } = useLocalSearchParams<{ momentId: string }>();
   const { colors, spacing, radius } = useTheme();
+  const { twoPaneMoment, widthClass, horizontalPadding } = useLayout();
   const db = useSQLiteContext();
   const router = useRouter();
   const { videos } = useLibraryData();
@@ -346,98 +349,119 @@ export default function MomentScreen() {
   const missing = target.kind === 'missing';
   const clipExportAvailable = ClipExporter.isAvailable();
 
+  const frameView = moment.frameUri ? (
+    <Image
+      source={{ uri: moment.frameUri }}
+      style={[
+        styles.frame,
+        twoPaneMoment && styles.frameTwoPane,
+        { borderRadius: radius.md },
+      ]}
+      contentFit="contain"
+      transition={120}
+    />
+  ) : (
+    <View
+      style={[
+        styles.frame,
+        twoPaneMoment && styles.frameTwoPane,
+        styles.placeholder,
+        { borderRadius: radius.md, backgroundColor: colors.surfaceVariant ?? '#222' },
+      ]}>
+      <Ionicons name="image-outline" size={40} color={colors.onSurfaceVariant ?? '#888'} />
+    </View>
+  );
+
+  const detailBody = (
+    <>
+      <Text
+        style={[
+          styles.subtitle,
+          { color: colors.onSurfaceVariant ?? '#888', marginTop: twoPaneMoment ? 0 : spacing.md },
+        ]}>
+        {[
+          moment.episodeLabel,
+          formatTime(moment.positionMs / 1000),
+          new Date(moment.createdAt).toLocaleDateString(),
+        ]
+          .filter(Boolean)
+          .join('  ·  ')}
+      </Text>
+
+      {moment.note ? (
+        <Text style={[styles.note, { color: colors.onSurface, marginTop: spacing.sm }]}>
+          {moment.note}
+        </Text>
+      ) : null}
+
+      {missing && (
+        <Text style={[styles.missing, { color: colors.error ?? '#f66', marginTop: spacing.sm }]}>
+          File no longer on this device
+        </Text>
+      )}
+
+      <View style={{ marginTop: spacing.lg }}>
+        <SettingsGroup insetDividers={false}>
+          <ListItem
+            title="Play from here"
+            subtitle={missing ? 'File no longer on this device' : undefined}
+            onPress={missing ? undefined : onPlay}
+          />
+          <ListItem
+            title={moment.note ? 'Edit note' : 'Add note'}
+            onPress={() => setNoteOpen(true)}
+          />
+          {clipExportAvailable && (
+            <ListItem
+              title={exportingClip ? 'Exporting clip…' : 'Export clip'}
+              subtitle={
+                missing
+                  ? 'File no longer on this device'
+                  : exportingClip
+                    ? 'Remuxing lossless MP4 clip'
+                    : 'Save or share a 5s, 10s, or 15s clip'
+              }
+              trailing={exportingClip ? <ActivityIndicator size="small" color={colors.primary} /> : undefined}
+              onPress={missing || exportingClip ? undefined : () => setClipPickerOpen(true)}
+            />
+          )}
+          <ListItem
+            title="Share frame"
+            subtitle={moment.frameUri ? undefined : 'This moment has no saved frame'}
+            onPress={moment.frameUri ? () => void shareFiles([moment.frameUri!]) : undefined}
+          />
+          <ListItem
+            title="Save frame to gallery"
+            subtitle={moment.frameUri ? undefined : 'This moment has no saved frame'}
+            onPress={moment.frameUri ? onSaveToGallery : undefined}
+          />
+          <ListItem
+            title="Delete moment"
+            subtitle={exportingClip ? 'Wait for the clip export to finish' : undefined}
+            onPress={exportingClip ? undefined : onDelete}
+          />
+        </SettingsGroup>
+      </View>
+    </>
+  );
+
   return (
-    <Screen style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.lg }}>
+    <Screen style={{ paddingHorizontal: horizontalPadding, paddingTop: spacing.lg }}>
       <AppBar title={moment.title} variant="detail" onBack={() => router.back()} />
 
-      <ScrollView contentContainerStyle={{ paddingBottom: spacing.xl }}>
-        {moment.frameUri ? (
-          <Image
-            source={{ uri: moment.frameUri }}
-            style={[styles.frame, { borderRadius: radius.md }]}
-            contentFit="contain"
-            transition={120}
-          />
-        ) : (
-          <View
-            style={[
-              styles.frame,
-              styles.placeholder,
-              { borderRadius: radius.md, backgroundColor: colors.surfaceVariant ?? '#222' },
-            ]}>
-            <Ionicons name="image-outline" size={40} color={colors.onSurfaceVariant ?? '#888'} />
-          </View>
-        )}
-
-        <Text
-          style={[
-            styles.subtitle,
-            { color: colors.onSurfaceVariant ?? '#888', marginTop: spacing.md },
-          ]}>
-          {[
-            moment.episodeLabel,
-            formatTime(moment.positionMs / 1000),
-            new Date(moment.createdAt).toLocaleDateString(),
-          ]
-            .filter(Boolean)
-            .join('  ·  ')}
-        </Text>
-
-        {moment.note ? (
-          <Text style={[styles.note, { color: colors.onSurface, marginTop: spacing.sm }]}>
-            {moment.note}
-          </Text>
-        ) : null}
-
-        {missing && (
-          <Text style={[styles.missing, { color: colors.error ?? '#f66', marginTop: spacing.sm }]}>
-            File no longer on this device
-          </Text>
-        )}
-
-        <View style={{ marginTop: spacing.lg }}>
-          <SettingsGroup insetDividers={false}>
-            <ListItem
-              title="Play from here"
-              subtitle={missing ? 'File no longer on this device' : undefined}
-              onPress={missing ? undefined : onPlay}
-            />
-            <ListItem
-              title={moment.note ? 'Edit note' : 'Add note'}
-              onPress={() => setNoteOpen(true)}
-            />
-            {clipExportAvailable && (
-              <ListItem
-                title={exportingClip ? 'Exporting clip…' : 'Export clip'}
-                subtitle={
-                  missing
-                    ? 'File no longer on this device'
-                    : exportingClip
-                      ? 'Remuxing lossless MP4 clip'
-                      : 'Save or share a 5s, 10s, or 15s clip'
-                }
-                trailing={exportingClip ? <ActivityIndicator size="small" color={colors.primary} /> : undefined}
-                onPress={missing || exportingClip ? undefined : () => setClipPickerOpen(true)}
-              />
-            )}
-            <ListItem
-              title="Share frame"
-              subtitle={moment.frameUri ? undefined : 'This moment has no saved frame'}
-              onPress={moment.frameUri ? () => void shareFiles([moment.frameUri!]) : undefined}
-            />
-            <ListItem
-              title="Save frame to gallery"
-              subtitle={moment.frameUri ? undefined : 'This moment has no saved frame'}
-              onPress={moment.frameUri ? onSaveToGallery : undefined}
-            />
-            <ListItem
-              title="Delete moment"
-              subtitle={exportingClip ? 'Wait for the clip export to finish' : undefined}
-              onPress={exportingClip ? undefined : onDelete}
-            />
-          </SettingsGroup>
+      {twoPaneMoment ? (
+        <View style={[styles.twoPaneRoot, { gap: spacing.xl }]}>
+          <View style={styles.framePane}>{frameView}</View>
+          <ScrollView style={styles.infoPane} contentContainerStyle={{ paddingBottom: spacing.xl }}>
+            {detailBody}
+          </ScrollView>
         </View>
-      </ScrollView>
+      ) : (
+        <ScrollView contentContainerStyle={{ paddingBottom: spacing.xl }}>
+          {frameView}
+          {detailBody}
+        </ScrollView>
+      )}
 
       {noteOpen && (
         <MomentNoteSheet
@@ -453,7 +477,9 @@ export default function MomentScreen() {
             <Pressable
               style={[
                 styles.sheet,
+                adaptiveSheetStyle(widthClass !== 'compact'),
                 {
+                  width: widthClass !== 'compact' ? '100%' : undefined,
                   backgroundColor: colors.surface ?? '#1e1e1e',
                   borderRadius: radius.xl,
                   paddingTop: spacing.lg,
@@ -509,7 +535,9 @@ export default function MomentScreen() {
             <Pressable
               style={[
                 styles.sheet,
+                adaptiveSheetStyle(widthClass !== 'compact'),
                 {
+                  width: widthClass !== 'compact' ? '100%' : undefined,
                   backgroundColor: colors.surface ?? '#1e1e1e',
                   borderRadius: radius.xl,
                   paddingTop: spacing.lg,
@@ -558,9 +586,25 @@ export default function MomentScreen() {
 }
 
 const styles = StyleSheet.create({
+  twoPaneRoot: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'stretch',
+  },
+  framePane: {
+    flex: 1.15,
+    justifyContent: 'center',
+    paddingBottom: 16,
+  },
+  infoPane: {
+    flex: 0.85,
+  },
   frame: {
     width: '100%',
     aspectRatio: 16 / 9,
+  },
+  frameTwoPane: {
+    maxHeight: '100%',
   },
   placeholder: {
     alignItems: 'center',

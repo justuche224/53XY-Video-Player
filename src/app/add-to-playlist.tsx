@@ -5,7 +5,9 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { ConstrainedContent } from '@/components/constrained-container';
 import { Screen } from '@/components/screen';
+import { useLayout } from '@/theme/use-layout';
 import { SearchBar } from '@/components/search-bar';
 import { VideoThumbnail } from '@/components/video-thumbnail';
 import { PressableScale } from '@/components/pressable-scale';
@@ -21,6 +23,7 @@ export default function AddToPlaylistScreen() {
   const router = useRouter();
   const db = useSQLiteContext();
   const { colors, spacing, radius } = useTheme();
+  const { horizontalPadding } = useLayout();
   const { playlistId } = useLocalSearchParams<{ playlistId: string }>();
 
   const { videos } = useLibraryData();
@@ -140,8 +143,9 @@ export default function AddToPlaylistScreen() {
   if (loading) return null;
 
   return (
-    <Screen style={{ paddingHorizontal: spacing.lg }}>
-      <View style={styles.header}>
+    <Screen style={{ paddingHorizontal: horizontalPadding }}>
+      <ConstrainedContent flex>
+        <View style={styles.header}>
         <View style={styles.headerLeft}>
           <PressableScale onPress={() => router.back()} style={{ padding: 4 }}>
             <Ionicons name="arrow-back" size={24} color={colors.onSurface} />
@@ -171,9 +175,10 @@ export default function AddToPlaylistScreen() {
             <Text style={{ color: colors.onSurface, fontSize: 18, fontWeight: '600', marginTop: spacing.md }}>
               No videos found
             </Text>
-          </View>
-        }
-      />
+            </View>
+          }
+        />
+      </ConstrainedContent>
     </Screen>
   );
 }

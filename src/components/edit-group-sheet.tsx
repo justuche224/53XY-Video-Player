@@ -4,7 +4,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from './app-text';
 import { IconButton } from './icon-button';
+import { adaptiveSheetStyle } from './constrained-container';
 import { useTheme } from '@/theme/theme-provider';
+import { useLayout } from '@/theme/use-layout';
 
 export function EditGroupSheet({
   visible,
@@ -18,6 +20,7 @@ export function EditGroupSheet({
   onSubmit: (newName: string | null) => void;
 }) {
   const { colors, radius, spacing } = useTheme();
+  const { widthClass } = useLayout();
   const insets = useSafeAreaInsets();
   const [name, setName] = useState(defaultName);
 
@@ -51,6 +54,7 @@ export function EditGroupSheet({
           <Pressable
             style={[
               styles.sheet,
+              adaptiveSheetStyle(widthClass !== 'compact'),
               {
                 backgroundColor: colors.surface ?? '#1b1b1b',
                 borderTopLeftRadius: radius.xl,

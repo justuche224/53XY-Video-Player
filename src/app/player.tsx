@@ -1318,13 +1318,12 @@ export default function PlayerScreen() {
   useFocusEffect(
     useCallback(() => {
       // Follow the device sensor (auto-rotate) while the player is focused.
-      // unlockAsync() reverts to the app's manifest default (portrait), which
-      // kills auto-rotate — so explicitly allow all orientations instead.
       void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.ALL);
 
       return () => {
-        // Restore portrait on blur/unmount
-        void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP);
+        // Clear any in-player orientation lock and follow the device's natural
+        // orientation (manifest default) when returning to the rest of the app.
+        void ScreenOrientation.unlockAsync();
         setOrientationLocked(false);
       };
     }, []),

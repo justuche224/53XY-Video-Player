@@ -12,13 +12,25 @@ const HERO_MIN = 280;
  *  and starts feeling like a page. */
 const HERO_MAX = 380;
 
+/** Compact landscape (e.g. phone turned sideways): shorter band so the hero
+ *  leaves room for the library grid underneath. */
+const HERO_LANDSCAPE_FRACTION = 0.54;
+const HERO_LANDSCAPE_MIN = 180;
+const HERO_LANDSCAPE_MAX = 220;
+
 /**
  * Total height of the full-bleed hero, including the status-bar area it draws
  * under. `insetTop` is added on top of the content band rather than eaten out of
  * it, so the visible artwork is the same size regardless of notch depth.
  */
-export function heroHeight(windowHeight: number, insetTop: number): number {
-  const band = Math.min(HERO_MAX, Math.max(HERO_MIN, windowHeight * HERO_FRACTION));
+export function heroHeight(
+  windowHeight: number,
+  insetTop: number,
+  shortLandscape = false,
+): number {
+  const band = shortLandscape
+    ? Math.min(HERO_LANDSCAPE_MAX, Math.max(HERO_LANDSCAPE_MIN, windowHeight * HERO_LANDSCAPE_FRACTION))
+    : Math.min(HERO_MAX, Math.max(HERO_MIN, windowHeight * HERO_FRACTION));
   return Math.round(band + Math.max(0, insetTop));
 }
 
@@ -28,12 +40,25 @@ const GROUP_HERO_FRACTION = 0.3;
 const GROUP_HERO_MIN = 200;
 const GROUP_HERO_MAX = 300;
 
+const GROUP_HERO_LANDSCAPE_FRACTION = 0.45;
+const GROUP_HERO_LANDSCAPE_MIN = 140;
+const GROUP_HERO_LANDSCAPE_MAX = 180;
+
 /** Total height of the group-detail banner, status-bar area included. */
-export function groupHeroHeight(windowHeight: number, insetTop: number): number {
-  const band = Math.min(
-    GROUP_HERO_MAX,
-    Math.max(GROUP_HERO_MIN, windowHeight * GROUP_HERO_FRACTION),
-  );
+export function groupHeroHeight(
+  windowHeight: number,
+  insetTop: number,
+  shortLandscape = false,
+): number {
+  const band = shortLandscape
+    ? Math.min(
+        GROUP_HERO_LANDSCAPE_MAX,
+        Math.max(GROUP_HERO_LANDSCAPE_MIN, windowHeight * GROUP_HERO_LANDSCAPE_FRACTION),
+      )
+    : Math.min(
+        GROUP_HERO_MAX,
+        Math.max(GROUP_HERO_MIN, windowHeight * GROUP_HERO_FRACTION),
+      );
   return Math.round(band + Math.max(0, insetTop));
 }
 

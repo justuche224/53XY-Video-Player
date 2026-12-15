@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { msToParts, partsToMs, type LengthUnit } from '@/library/filter-videos';
+import { adaptiveSheetStyle } from './constrained-container';
 import { useTheme } from '@/theme/theme-provider';
+import { useLayout } from '@/theme/use-layout';
 
 const UNITS: { key: LengthUnit; label: string }[] = [
   { key: 'sec', label: 'sec' },
@@ -22,6 +24,7 @@ export function CustomLengthDialog({
   onConfirm: (ms: number) => void;
 }) {
   const { colors, radius, spacing } = useTheme();
+  const { widthClass } = useLayout();
   const [text, setText] = useState('');
   const [unit, setUnit] = useState<LengthUnit>('min');
 
@@ -52,7 +55,11 @@ export function CustomLengthDialog({
       <KeyboardAvoidingView style={styles.fill} behavior="padding">
         <Pressable style={styles.backdrop} onPress={onCancel}>
           <Pressable
-            style={[styles.card, { backgroundColor: colors.surface ?? '#1b1b1b', borderRadius: radius.xl, padding: spacing.lg }]}
+            style={[
+              styles.card,
+              adaptiveSheetStyle(widthClass !== 'compact', 420),
+              { backgroundColor: colors.surface ?? '#1b1b1b', borderRadius: radius.xl, padding: spacing.lg },
+            ]}
             onPress={() => {}}>
             <Text style={[styles.title, { color: colors.onSurface }]}>Custom length</Text>
             <TextInput

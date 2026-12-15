@@ -20,7 +20,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   name: getAppName(),
   slug: '53XY',
   version: '1.0.0',
-  orientation: 'portrait',
+  orientation: 'default',
   icon: './assets/images/android/adaptive-icon.png',
   scheme: 'fiftythreexy',
   userInterfaceStyle: 'automatic',

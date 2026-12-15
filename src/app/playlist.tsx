@@ -7,7 +7,9 @@ import { Alert, Modal, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { AppBar } from '@/components/app-bar';
 import { IconButton } from '@/components/icon-button';
+import { adaptiveSheetStyle, ConstrainedContent } from '@/components/constrained-container';
 import { Screen } from '@/components/screen';
+import { useLayout } from '@/theme/use-layout';
 import { PlaylistItemRow } from '@/components/playlist-item-row';
 import { PressableScale } from '@/components/pressable-scale';
 import {
@@ -30,6 +32,7 @@ export default function PlaylistScreen() {
   const router = useRouter();
   const db = useSQLiteContext();
   const { colors, spacing, radius } = useTheme();
+  const { horizontalPadding, widthClass } = useLayout();
   const { id } = useLocalSearchParams<{ id: string }>();
 
   const { videos } = useLibraryData();
@@ -151,8 +154,9 @@ export default function PlaylistScreen() {
   if (loading || !playlist) return null;
 
   return (
-    <Screen style={{ paddingHorizontal: spacing.lg }}>
-      <AppBar
+    <Screen style={{ paddingHorizontal: horizontalPadding }}>
+      <ConstrainedContent flex>
+        <AppBar
         title={playlist.name}
         variant="detail"
         onBack={() => router.back()}
@@ -232,6 +236,7 @@ export default function PlaylistScreen() {
           </View>
         }
       />
+      </ConstrainedContent>
 
       <Modal
         transparent
@@ -239,7 +244,12 @@ export default function PlaylistScreen() {
         animationType="fade"
         onRequestClose={() => setRenameVisible(false)}>
         <View style={[styles.modalOverlay, { backgroundColor: 'rgba(0,0,0,0.5)' }]}>
-          <View style={[styles.modalContent, { backgroundColor: colors.surface, borderRadius: radius.lg }]}>
+          <View
+            style={[
+              styles.modalContent,
+              adaptiveSheetStyle(widthClass !== 'compact'),
+              { backgroundColor: colors.surface, borderRadius: radius.lg },
+            ]}>
             <Text style={{ color: colors.onSurface, fontSize: 18, fontWeight: '600', marginBottom: 16 }}>
               Rename Playlist
             </Text>

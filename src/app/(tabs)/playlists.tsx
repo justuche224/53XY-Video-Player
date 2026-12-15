@@ -14,8 +14,10 @@ import {
 
 import { AppBar } from '@/components/app-bar';
 import { IconButton } from '@/components/icon-button';
+import { adaptiveSheetStyle, ConstrainedContent } from '@/components/constrained-container';
 import { Screen } from '@/components/screen';
-import { TAB_BAR_CLEARANCE } from '@/components/tab-bar';
+import { useTabBarClearance } from '@/components/tab-bar';
+import { useLayout } from '@/theme/use-layout';
 import { PlaylistRow } from '@/components/playlist-row';
 import { PressableScale } from '@/components/pressable-scale';
 import {
@@ -34,6 +36,8 @@ export default function PlaylistsScreen() {
   const router = useRouter();
   const db = useSQLiteContext();
   const { colors, spacing, radius } = useTheme();
+  const { horizontalPadding, playlistColumns, widthClass } = useLayout();
+  const tabBarClearance = useTabBarClearance();
   const { videos } = useLibraryData();
 
   const [playlists, setPlaylists] = useState<PlaylistRowType[]>([]);
@@ -99,43 +103,49 @@ export default function PlaylistsScreen() {
   };
 
   return (
-    <Screen style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.lg }}>
-      <AppBar
-        title="Playlists"
-        right={
-          <IconButton
-            name="add"
-            onPress={() => setPromptVisible(true)}
-            accessibilityLabel="New playlist"
-          />
-        }
-      />
+    <Screen inTabShell style={{ paddingHorizontal: horizontalPadding, paddingTop: spacing.lg }}>
+      <ConstrainedContent flex maxWidth={playlistColumns > 1 ? 1120 : 720}>
+        <AppBar
+          title="Playlists"
+          right={
+            <IconButton
+              name="add"
+              onPress={() => setPromptVisible(true)}
+              accessibilityLabel="New playlist"
+            />
+          }
+        />
 
-      <FlashList
-        data={playlists}
-        keyExtractor={(p) => p.id}
-        extraData={playlistVideos}
-        renderItem={({ item }) => (
-          <PlaylistRow
-            playlist={item}
-            videos={playlistVideos.get(item.id) ?? []}
-            onPress={() => router.push({ pathname: '/playlist', params: { id: item.id } } as any)}
-            onLongPress={() => handleDelete(item.id, item.name)}
-          />
-        )}
-        ListEmptyComponent={
-          <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.xl * 2 }}>
-            <Ionicons name="musical-notes-outline" size={64} color={colors.surfaceVariant ?? '#444'} />
-            <Text style={{ color: colors.onSurface, fontSize: 18, fontWeight: '600', marginTop: spacing.md }}>
-              No playlists yet
-            </Text>
-            <Text style={{ color: colors.onSurfaceVariant ?? '#888', marginTop: 8 }}>
-              Tap + to create one
-            </Text>
-          </View>
-        }
-        contentContainerStyle={{ paddingBottom: TAB_BAR_CLEARANCE }}
-      />
+        <FlashList
+          key={`playlists-${playlistColumns}`}
+          data={playlists}
+          numColumns={playlistColumns}
+          keyExtractor={(p) => p.id}
+          extraData={playlistVideos}
+          renderItem={({ item }) => (
+            <View style={playlistColumns > 1 ? { flex: 1, paddingHorizontal: spacing.xs } : undefined}>
+              <PlaylistRow
+                playlist={item}
+                videos={playlistVideos.get(item.id) ?? []}
+                onPress={() => router.push({ pathname: '/playlist', params: { id: item.id } } as any)}
+                onLongPress={() => handleDelete(item.id, item.name)}
+              />
+            </View>
+          )}
+          ListEmptyComponent={
+            <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.xl * 2 }}>
+              <Ionicons name="musical-notes-outline" size={64} color={colors.surfaceVariant ?? '#444'} />
+              <Text style={{ color: colors.onSurface, fontSize: 18, fontWeight: '600', marginTop: spacing.md }}>
+                No playlists yet
+              </Text>
+              <Text style={{ color: colors.onSurfaceVariant ?? '#888', marginTop: 8 }}>
+                Tap + to create one
+              </Text>
+            </View>
+          }
+          contentContainerStyle={{ paddingBottom: spacing.xl + tabBarClearance }}
+        />
+      </ConstrainedContent>
 
       <Modal
         transparent
@@ -143,7 +153,12 @@ export default function PlaylistsScreen() {
         animationType="fade"
         onRequestClose={() => setPromptVisible(false)}>
         <View style={[styles.modalOverlay, { backgroundColor: 'rgba(0,0,0,0.5)' }]}>
-          <View style={[styles.modalContent, { backgroundColor: colors.surface, borderRadius: radius.lg }]}>
+          <View
+            style={[
+              styles.modalContent,
+              adaptiveSheetStyle(widthClass !== 'compact'),
+              { backgroundColor: colors.surface, borderRadius: radius.lg },
+            ]}>
             <Text style={{ color: colors.onSurface, fontSize: 18, fontWeight: '600', marginBottom: 16 }}>
               New Playlist
             </Text>

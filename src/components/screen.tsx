@@ -4,6 +4,7 @@ import { StyleSheet, View, type ViewStyle } from 'react-native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme/theme-provider';
+import { useLayout } from '@/theme/use-layout';
 
 // Matches SafeAreaView's own default, so only screens that opt out change.
 const DEFAULT_EDGES: Edge[] = ['top', 'right', 'bottom', 'left'];
@@ -12,6 +13,7 @@ export function Screen({
   children,
   style,
   edges = DEFAULT_EDGES,
+  inTabShell = false,
 }: {
   children: ReactNode;
   style?: ViewStyle;
@@ -20,11 +22,20 @@ export function Screen({
    * under the status bar; its pinned header applies the inset itself instead.
    */
   edges?: Edge[];
+  /**
+   * Set on top-level tab screens so `Screen` drops the `left` safe-area edge
+   * when the left Navigation Rail is active (the rail consumes `insets.left`).
+   */
+  inTabShell?: boolean;
 }) {
   const { colors } = useTheme();
+  const { navMode } = useLayout();
+  const effectiveEdges =
+    inTabShell && navMode === 'rail' ? edges.filter((e) => e !== 'left') : edges;
+
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <SafeAreaView style={[styles.safe, style]} edges={edges}>
+      <SafeAreaView style={[styles.safe, style]} edges={effectiveEdges}>
         {children}
       </SafeAreaView>
     </View>

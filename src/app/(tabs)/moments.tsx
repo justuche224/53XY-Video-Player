@@ -12,7 +12,8 @@ import { PressableScale } from '@/components/pressable-scale';
 import { Screen } from '@/components/screen';
 import { SearchBar } from '@/components/search-bar';
 import { SectionHeader } from '@/components/section-header';
-import { TAB_BAR_CLEARANCE } from '@/components/tab-bar';
+import { useTabBarClearance } from '@/components/tab-bar';
+import { useLayout } from '@/theme/use-layout';
 import { deleteMoments, getMoments } from '@/db/moments-repo';
 import { useLibraryData } from '@/library/library-provider';
 import { chunkMoments, filterMoments, groupMoments } from '@/moments/group-moments';
@@ -23,13 +24,13 @@ import type { Moment } from '@/moments/types';
 import { shareFiles } from '@/moments/share-moments';
 import { useTheme } from '@/theme/theme-provider';
 
-const PER_ROW = 2;
-
 export default function MomentsScreen() {
   const { colors, spacing } = useTheme();
   const db = useSQLiteContext();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { momentColumns, horizontalPadding } = useLayout();
+  const tabBarClearance = useTabBarClearance();
   const { videos } = useLibraryData();
 
   const [moments, setMoments] = useState<Moment[]>([]);
@@ -81,9 +82,9 @@ export default function MomentsScreen() {
     () =>
       filterMoments(groupMoments(moments), query).map((s) => ({
         ...s,
-        data: chunkMoments(s.data, PER_ROW),
+        data: chunkMoments(s.data, momentColumns),
       })),
-    [moments, query],
+    [moments, query, momentColumns],
   );
 
   // A moment whose file is gone still renders — only playback is disabled.
@@ -169,7 +170,8 @@ export default function MomentsScreen() {
   return (
     <Screen
       edges={['left', 'right']}
-      style={{ paddingHorizontal: spacing.lg, paddingTop: insets.top + spacing.lg }}>
+      inTabShell
+      style={{ paddingHorizontal: horizontalPadding, paddingTop: insets.top + spacing.lg }}>
       <AppBar title="Moments" />
       {selected.size > 0 && (
         <ContextualAppBar
@@ -200,9 +202,9 @@ export default function MomentsScreen() {
                 onLongPress={() => toggleSelect(m.id)}
               />
             ))}
-            {/* Keeps a short final row's card at half width instead of stretching it. */}
-            {row.length < PER_ROW &&
-              Array.from({ length: PER_ROW - row.length }).map((_, i) => (
+            {/* Keeps a short final row's cards at column width instead of stretching them. */}
+            {row.length < momentColumns &&
+              Array.from({ length: momentColumns - row.length }).map((_, i) => (
                 <View key={`filler-${i}`} style={{ flex: 1 }} />
               ))}
           </View>
@@ -241,7 +243,7 @@ export default function MomentsScreen() {
             }
           />
         }
-        contentContainerStyle={{ paddingBottom: spacing.xl + TAB_BAR_CLEARANCE + insets.bottom }}
+        contentContainerStyle={{ paddingBottom: spacing.xl + tabBarClearance + insets.bottom }}
         bounces
         overScrollMode="always"
       />

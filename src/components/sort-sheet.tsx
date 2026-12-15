@@ -1,8 +1,10 @@
 import { Modal, Pressable, StyleSheet, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { adaptiveSheetStyle } from './constrained-container';
 import { DEFAULT_DIR, SORT_KEYS, SORT_LABELS, type SortDir, type SortKey } from '@/library/sort-groups';
 import { useTheme } from '@/theme/theme-provider';
+import { useLayout } from '@/theme/use-layout';
 
 export function SortSheet({
   visible,
@@ -18,6 +20,7 @@ export function SortSheet({
   onClose: () => void;
 }) {
   const { colors, radius, spacing } = useTheme();
+  const { widthClass } = useLayout();
   const insets = useSafeAreaInsets();
 
   // Tapping the active key flips direction; tapping another selects its default. Closes either way.
@@ -33,6 +36,7 @@ export function SortSheet({
         <Pressable
           style={[
             styles.sheet,
+            adaptiveSheetStyle(widthClass !== 'compact'),
             {
               backgroundColor: colors.surface ?? '#1b1b1b',
               borderTopLeftRadius: radius.xl,

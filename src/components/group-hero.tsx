@@ -12,6 +12,7 @@ import { formatTime } from '@/player/format-time';
 import { groupHeroHeight } from '@/theme/layout';
 import { ON_ARTWORK } from '@/theme/resolve-theme';
 import { useTheme } from '@/theme/theme-provider';
+import { useLayout } from '@/theme/use-layout';
 
 /**
  * Group detail's banner: the Home hero's little sibling. Collage artwork running
@@ -24,15 +25,20 @@ export function GroupHero({
   group,
   resume,
   onContinue,
+  variant = 'banner',
 }: {
   group: Group;
   /** Most recently played, still-existing video in this group, if any. */
   resume: LibraryVideo | null;
   onContinue: (video: LibraryVideo) => void;
+  /** `'sidebar'` fills a two-pane left column on expanded screens. */
+  variant?: 'banner' | 'sidebar';
 }) {
   const { colors, spacing } = useTheme();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
+  const { isShortLandscape } = useLayout();
+  const isSidebar = variant === 'sidebar';
 
   const totalMs = group.items.reduce((acc, v) => acc + (v.durationMs ?? 0), 0);
   const meta = [
@@ -48,7 +54,7 @@ export function GroupHero({
   const buttonLabel = resume ? (label ? `Continue ${label}` : 'Continue') : 'Play';
 
   return (
-    <View style={{ height: groupHeroHeight(windowHeight, insets.top) }}>
+    <View style={isSidebar ? styles.sidebarRoot : { height: groupHeroHeight(windowHeight, insets.top, isShortLandscape) }}>
       <ThumbnailCollage videos={group.items} style={StyleSheet.absoluteFill} />
       {/* Top scrim keeps the floating back button legible; bottom gradient melts
           the artwork into the list, same recipe as the Home hero. */}
@@ -61,13 +67,29 @@ export function GroupHero({
       />
       <Gradient
         style={StyleSheet.absoluteFill}
-        stops={[
-          { color: CLEAR, at: '30%' },
-          { color: 'rgba(0,0,0,0.5)', at: '65%' },
-          { color: colors.background, at: '100%' },
-        ]}
+        stops={
+          isSidebar
+            ? [
+                { color: CLEAR, at: '25%' },
+                { color: 'rgba(0,0,0,0.62)', at: '68%' },
+                { color: 'rgba(0,0,0,0.88)', at: '100%' },
+              ]
+            : [
+                { color: CLEAR, at: '30%' },
+                { color: 'rgba(0,0,0,0.5)', at: '65%' },
+                { color: colors.background, at: '100%' },
+              ]
+        }
       />
-      <View style={[styles.body, { paddingHorizontal: spacing.lg, paddingBottom: spacing.md, gap: spacing.xs }]}>
+      <View
+        style={[
+          styles.body,
+          {
+            paddingHorizontal: spacing.lg,
+            paddingBottom: isSidebar ? spacing.xl + insets.bottom : spacing.md,
+            gap: spacing.xs,
+          },
+        ]}>
         <AppText variant="headline" color={ON_ARTWORK.primary} numberOfLines={2}>
           {group.title}
         </AppText>
@@ -85,6 +107,7 @@ export function GroupHero({
 }
 
 const styles = StyleSheet.create({
+  sidebarRoot: { flex: 1, overflow: 'hidden' },
   topScrim: { position: 'absolute', left: 0, right: 0, top: 0, height: '38%' },
   body: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   actions: { flexDirection: 'row' },

@@ -34,7 +34,8 @@ import { useMediaAccess } from '@/permissions/media-access-provider';
 import { resolveLastPlayed } from '@/player/resume-last';
 import { selectionQueueIds } from '@/player/queue';
 import { stashQueue } from '@/player/queue-store';
-import { TAB_BAR_CLEARANCE } from '@/components/tab-bar';
+import { useTabBarClearance } from '@/components/tab-bar';
+import { useLayout } from '@/theme/use-layout';
 import { filterGroups, filterGroupsByWatchState, type WatchFilter } from '@/library/filter-groups';
 import { sortGroups, SORT_KEYS, type SortDir, type SortKey } from '@/library/sort-groups';
 import { useLibrary } from '@/library/use-library';
@@ -84,6 +85,8 @@ export default function LibraryScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
+  const { gridColumns, isShortLandscape, horizontalPadding } = useLayout();
+  const tabBarClearance = useTabBarClearance();
   const [mode, setMode] = useState<Mode>('name');
   const [layout, setLayout] = useState<Layout>('grid');
   const [query, setQuery] = useState('');
@@ -155,7 +158,7 @@ export default function LibraryScreen() {
   // Mirrors the ref as state solely for the RefreshControl offset (the ref keeps
   // onScroll from re-rendering; the spinner position needs a render).
   const [headerHeight, setHeaderHeight] = useState(0);
-  const hero = heroHeight(windowHeight, insets.top);
+  const hero = heroHeight(windowHeight, insets.top, isShortLandscape);
 
   // Pull-to-refresh drives the shared background rescan. `pulled` scopes the
   // spinner to explicit pulls so the automatic on-mount scan doesn't show one.
@@ -375,7 +378,7 @@ export default function LibraryScreen() {
 
   // Grid cards carry their own 8dp margin, so the gutter is split between the two;
   // rows have none and take the full inset from the container.
-  const gutter = layout === 'grid' ? spacing.sm : spacing.lg;
+  const gutter = layout === 'grid' ? spacing.sm : horizontalPadding;
 
   // The hero bleeds edge-to-edge by cancelling the list's horizontal padding
   // on just that inner wrapper. The hint chip sits below it, outside that
@@ -561,16 +564,16 @@ export default function LibraryScreen() {
   );
 
   return (
-    <Screen edges={['left', 'right']}>
+    <Screen edges={['left', 'right']} inTabShell>
       {/* Always light over the hero artwork; follows the theme once the header
           picks up its solid background. */}
       {focused ? <StatusBar style={headerSolid ? (isDark ? 'light' : 'dark') : 'light'} /> : null}
 
       <FlashList
-        key={layout}
+        key={`${layout}-${gridColumns}`}
         data={visible}
         keyExtractor={(g) => g.key}
-        numColumns={layout === 'grid' ? 2 : 1}
+        numColumns={layout === 'grid' ? gridColumns : 1}
         renderItem={renderItem}
         extraData={listExtraData}
         onScroll={onScroll}
@@ -609,7 +612,7 @@ export default function LibraryScreen() {
           paddingHorizontal: gutter,
           // The screen drops its bottom safe-area edge so the list can scroll
           // under the tab bar, so that inset is repaid here instead.
-          paddingBottom: spacing.xl + TAB_BAR_CLEARANCE + insets.bottom,
+          paddingBottom: spacing.xl + tabBarClearance + insets.bottom,
         }}
         bounces={true}
         overScrollMode="always"

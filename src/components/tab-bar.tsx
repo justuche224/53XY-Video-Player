@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { tabIconFor, tabLabelFor } from '@/navigation/tab-icon';
 import { useTheme } from '@/theme/theme-provider';
+import { useLayout } from '@/theme/use-layout';
 
 const BAR_HEIGHT = 64;
 const PILL_W = 56;
@@ -17,6 +18,15 @@ const PILL_TOP = 8;
 // Vertical space a tab screen should leave at the bottom of its scroll content
 // so the last item clears the (flush) bar.
 export const TAB_BAR_CLEARANCE = BAR_HEIGHT + 8;
+
+/**
+ * Bottom clearance for tab screens: returns `TAB_BAR_CLEARANCE` when the bottom
+ * tab bar is shown and `0` when the left Navigation Rail is active.
+ */
+export function useTabBarClearance(): number {
+  const { navMode } = useLayout();
+  return navMode === 'bottom' ? TAB_BAR_CLEARANCE : 0;
+}
 
 const SPRING = { damping: 18, stiffness: 200, mass: 0.8 };
 

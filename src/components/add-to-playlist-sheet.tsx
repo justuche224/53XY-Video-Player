@@ -6,7 +6,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from './app-text';
 import { IconButton } from './icon-button';
 import { getAllPlaylists, createPlaylist, addItems, type PlaylistRow } from '@/db/playlists-repo';
+import { adaptiveSheetStyle } from './constrained-container';
 import { useTheme } from '@/theme/theme-provider';
+import { useLayout } from '@/theme/use-layout';
 
 export function AddToPlaylistSheet({
   videoIds,
@@ -19,6 +21,7 @@ export function AddToPlaylistSheet({
 }) {
   const db = useSQLiteContext();
   const { colors, radius, spacing } = useTheme();
+  const { widthClass } = useLayout();
   const insets = useSafeAreaInsets();
   const [playlists, setPlaylists] = useState<PlaylistRow[]>([]);
   const [creating, setCreating] = useState(false);
@@ -86,6 +89,7 @@ export function AddToPlaylistSheet({
           <Pressable
             style={[
               styles.sheet,
+              adaptiveSheetStyle(widthClass !== 'compact'),
               {
                 backgroundColor: colors.surface ?? '#1b1b1b',
                 borderTopLeftRadius: radius.xl,

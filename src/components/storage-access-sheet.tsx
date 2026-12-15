@@ -3,7 +3,9 @@ import { MaterialIcons } from '@expo/vector-icons';
 
 import { AppText } from '@/components/app-text';
 import { PressableScale } from '@/components/pressable-scale';
+import { adaptiveSheetStyle } from '@/components/constrained-container';
 import { useTheme } from '@/theme/theme-provider';
+import { useLayout } from '@/theme/use-layout';
 
 export function StorageAccessSheet({
   onGrant,
@@ -13,6 +15,7 @@ export function StorageAccessSheet({
   onClose: () => void;
 }) {
   const { colors, spacing, radius } = useTheme();
+  const { widthClass } = useLayout();
 
   return (
     <Modal transparent animationType="fade" onRequestClose={onClose}>
@@ -20,6 +23,7 @@ export function StorageAccessSheet({
         <Pressable
           style={[
             styles.sheet,
+            adaptiveSheetStyle(widthClass !== 'compact', 440),
             {
               backgroundColor: colors.surface ?? '#1e1e1e',
               borderRadius: radius.xl,

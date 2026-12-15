@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { useTheme } from '@/theme/theme-provider';
+import { useLayout } from '@/theme/use-layout';
 
 /**
  * The logical width every facsimile screen is laid out at. Fixed so that type,
@@ -22,8 +23,12 @@ const DESIGN_HEIGHT = 760;
  */
 export function PhoneScreen({ children }: { children: ReactNode }) {
   const { colors, radius, shadow } = useTheme();
-  const { width: windowWidth } = useWindowDimensions();
-  const width = Math.min(Math.round(windowWidth * 0.7), 300);
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const { sideBySideOnboarding } = useLayout();
+  const stageWidth = sideBySideOnboarding ? windowWidth * 0.5 : windowWidth;
+  const width = sideBySideOnboarding
+    ? Math.min(Math.round(stageWidth * 0.72), Math.round(windowHeight * 0.58), 300)
+    : Math.min(Math.round(windowWidth * 0.7), 300);
   const scale = width / DESIGN_WIDTH;
 
   return (
@@ -88,6 +93,7 @@ const styles = StyleSheet.create({
   },
   wide: {
     width: '100%',
+    maxWidth: 480,
     aspectRatio: 16 / 9,
     overflow: 'hidden',
     borderCurve: 'continuous',

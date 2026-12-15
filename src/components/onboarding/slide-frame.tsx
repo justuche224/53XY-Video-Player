@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
-import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { Easing, FadeIn, FadeInUp, FadeOut, useReducedMotion } from 'react-native-reanimated';
 
 import { AppText } from '@/components/app-text';
 import { useTheme } from '@/theme/theme-provider';
+import { useLayout } from '@/theme/use-layout';
 
 const EASE = Easing.bezier(0.23, 1, 0.32, 1);
 
@@ -14,6 +15,7 @@ const EASE = Easing.bezier(0.23, 1, 0.32, 1);
  * other screen is tuned against.
  */
 const HERO_HEADLINE = { fontSize: 32, lineHeight: 38, letterSpacing: -0.8 } as const;
+const HERO_HEADLINE_COMPACT = { fontSize: 26, lineHeight: 32, letterSpacing: -0.6 } as const;
 const HERO_BODY = { fontSize: 16, lineHeight: 24 } as const;
 
 /**
@@ -49,15 +51,19 @@ export function SlideFrame({
   body,
   mockup,
   frame,
+  footer,
 }: {
   slideKey: string;
   headline: string;
   body: string;
   mockup: ReactNode;
   frame: MockupFrame;
+  /** Rendered inside the right column when side-by-side layout is active. */
+  footer?: ReactNode;
 }) {
   const { colors, spacing, radius } = useTheme();
   const { height } = useWindowDimensions();
+  const { sideBySideOnboarding, isShortLandscape } = useLayout();
   const reduced = useReducedMotion();
 
   // Purpose: spatial continuity. A phone rises into place from just below its
@@ -67,6 +73,66 @@ export function SlideFrame({
     : frame === 'phone'
       ? FadeInUp.duration(320).easing(EASE)
       : FadeIn.duration(260).easing(EASE);
+
+  if (sideBySideOnboarding) {
+    return (
+      <View style={styles.splitRoot}>
+        <View
+          style={[
+            styles.stage,
+            styles.splitStage,
+            frame === 'phone' ? styles.stagePhone : styles.stageCentered,
+            {
+              backgroundColor: colors.primaryContainer ?? colors.surfaceContainer ?? colors.surfaceVariant,
+              borderTopRightRadius: radius.xl,
+              borderBottomRightRadius: radius.xl,
+              paddingHorizontal: frame === 'phone' ? 0 : spacing.lg,
+            },
+          ]}
+        >
+          <Animated.View
+            key={slideKey}
+            style={
+              frame === 'phone'
+                ? [styles.mockupPhone, { paddingTop: isShortLandscape ? 24 : 44 }]
+                : styles.mockupCentered
+            }
+            entering={enterMockup}
+            exiting={reduced ? undefined : FadeOut.duration(140)}
+          >
+            {mockup}
+          </Animated.View>
+        </View>
+
+        <View style={styles.splitRight}>
+          <ScrollView
+            contentContainerStyle={[
+              styles.splitCopyScroll,
+              { paddingHorizontal: spacing.xl, paddingVertical: isShortLandscape ? spacing.lg : spacing.xl },
+            ]}
+            bounces={false}
+          >
+            <Animated.View
+              key={`${slideKey}-copy`}
+              style={{ gap: spacing.sm }}
+              entering={reduced ? undefined : FadeIn.duration(220).delay(60)}
+              exiting={reduced ? undefined : FadeOut.duration(120)}
+            >
+              <AppText variant="display" style={isShortLandscape ? HERO_HEADLINE_COMPACT : HERO_HEADLINE}>
+                {headline}
+              </AppText>
+              <AppText variant="body" color={colors.onSurfaceVariant ?? colors.onSurface} style={HERO_BODY}>
+                {body}
+              </AppText>
+            </Animated.View>
+          </ScrollView>
+          {footer ? (
+            <View style={{ paddingHorizontal: spacing.xl, paddingTop: spacing.md }}>{footer}</View>
+          ) : null}
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.root}>
@@ -112,6 +178,10 @@ export function SlideFrame({
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  splitRoot: { flex: 1, flexDirection: 'row' },
+  splitStage: { flex: 1 },
+  splitRight: { flex: 1, justifyContent: 'space-between' },
+  splitCopyScroll: { flexGrow: 1, justifyContent: 'center' },
   stage: { overflow: 'hidden', borderCurve: 'continuous', alignItems: 'center' },
   stagePhone: {},
   stageCentered: { justifyContent: 'center' },

@@ -15,6 +15,7 @@ import { formatTime } from '@/player/format-time';
 import { heroHeight } from '@/theme/layout';
 import { ON_ARTWORK } from '@/theme/resolve-theme';
 import { useTheme } from '@/theme/theme-provider';
+import { useLayout } from '@/theme/use-layout';
 
 export type HeroKind = 'continue' | 'recent';
 
@@ -45,9 +46,11 @@ export function HomeHero({
   const { colors, spacing } = useTheme();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
+  const { widthClass, isShortLandscape, horizontalPadding } = useLayout();
   const reducedMotion = useReducedMotion();
 
-  const height = heroHeight(windowHeight, insets.top);
+  const height = heroHeight(windowHeight, insets.top, isShortLandscape);
+  const isWide = widthClass !== 'compact';
   const { season, episode } = parseEpisode(video.filename);
   const label = formatEpisodeLabel(season, episode);
 
@@ -90,12 +93,17 @@ export function HomeHero({
       <View
         style={[
           styles.body,
-          { paddingHorizontal: spacing.lg, paddingBottom: spacing.lg, gap: spacing.xs },
+          {
+            paddingHorizontal: horizontalPadding,
+            paddingBottom: isShortLandscape ? spacing.md : spacing.lg,
+            gap: spacing.xs,
+          },
+          isWide && styles.wideBody,
         ]}>
         <AppText variant="episode" color={ON_ARTWORK.secondary} style={styles.overline}>
           {overline.toUpperCase()}
         </AppText>
-        <AppText variant="headline" color={ON_ARTWORK.primary} numberOfLines={2}>
+        <AppText variant="headline" color={ON_ARTWORK.primary} numberOfLines={isShortLandscape ? 1 : 2}>
           {video.filename}
         </AppText>
         {meta ? (
@@ -108,7 +116,12 @@ export function HomeHero({
             <ProgressBar percent={percent} tone="artwork" height={4} />
           </View>
         ) : null}
-        <View style={[styles.actions, { gap: spacing.sm, marginTop: spacing.md }]}>
+        <View
+          style={[
+            styles.actions,
+            isWide && styles.actionsWide,
+            { gap: spacing.sm, marginTop: isShortLandscape ? spacing.sm : spacing.md },
+          ]}>
           <PillButton
             label={kind === 'continue' ? 'Continue' : 'Play'}
             icon="play"
@@ -142,9 +155,10 @@ export function HomeHeroPlaceholder({
   const { colors, spacing, elevation } = useTheme();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
+  const { isShortLandscape, horizontalPadding } = useLayout();
 
   return (
-    <View style={{ height: heroHeight(windowHeight, insets.top), backgroundColor: elevation(1) }}>
+    <View style={{ height: heroHeight(windowHeight, insets.top, isShortLandscape), backgroundColor: elevation(1) }}>
       <Gradient
         style={StyleSheet.absoluteFill}
         stops={[
@@ -152,7 +166,7 @@ export function HomeHeroPlaceholder({
           { color: colors.background, at: '100%' },
         ]}
       />
-      <View style={[styles.body, { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl, gap: spacing.xs }]}>
+      <View style={[styles.body, { paddingHorizontal: horizontalPadding, paddingBottom: isShortLandscape ? spacing.md : spacing.xl, gap: spacing.xs }]}>
         <AppText variant="headline" numberOfLines={2}>
           {message}
         </AppText>
@@ -173,6 +187,8 @@ export function HomeHeroPlaceholder({
 
 const styles = StyleSheet.create({
   body: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  wideBody: { maxWidth: 560 },
   overline: { letterSpacing: 1.1 },
   actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  actionsWide: { justifyContent: 'flex-start' },
 });

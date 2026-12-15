@@ -37,9 +37,11 @@ import { deleteVideos, shareVideos } from '@/library/media-actions';
 import { resolveWatchToggle } from '@/library/watch-toggle';
 import type { LibraryVideo } from '@/library/types';
 import { useTheme } from '@/theme/theme-provider';
+import { useLayout } from '@/theme/use-layout';
 
 export default function GroupDetailScreen() {
   const { colors, spacing } = useTheme();
+  const { twoPaneGroup, width: windowWidth, horizontalPadding } = useLayout();
   const db = useSQLiteContext();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -288,33 +290,54 @@ export default function GroupDetailScreen() {
     [colors, spacing, updatingWatchState, toggleSeason, updateWatchState, selectedIds, progress, newIds, openVideo],
   );
 
+  const sidebarWidth = Math.min(360, Math.round(windowWidth * 0.36));
+
+  const episodeList = (
+    <FlashList<SeasonRow>
+      data={seasonRows}
+      keyExtractor={(row) => row.key}
+      getItemType={(r) => r.kind}
+      extraData={listExtraData}
+      renderItem={renderItem}
+      ListHeaderComponent={
+        !twoPaneGroup && group ? (
+          <View style={[styles.bleed, { marginHorizontal: -horizontalPadding, marginBottom: spacing.md }]}>
+            <GroupHero group={group} resume={resume} onContinue={openVideo} />
+          </View>
+        ) : null
+      }
+      ListEmptyComponent={
+        loading ? null : (
+          <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.xl * 2, gap: spacing.sm }}>
+            <Ionicons name="film-outline" size={56} color={colors.surfaceVariant ?? '#444'} />
+            <AppText variant="headline">No videos in this group</AppText>
+          </View>
+        )
+      }
+      contentContainerStyle={{
+        paddingHorizontal: horizontalPadding,
+        paddingTop: twoPaneGroup ? insets.top + spacing.lg : 0,
+        paddingBottom: spacing.xl + insets.bottom,
+      }}
+      bounces={true}
+      overScrollMode="always"
+    />
+  );
+
   return (
     <Screen edges={['left', 'right']}>
-      <FlashList<SeasonRow>
-        data={seasonRows}
-        keyExtractor={(row) => row.key}
-        getItemType={(r) => r.kind}
-        extraData={listExtraData}
-        renderItem={renderItem}
-        ListHeaderComponent={
-          group ? (
-            <View style={[styles.bleed, { marginHorizontal: -spacing.lg, marginBottom: spacing.md }]}>
-              <GroupHero group={group} resume={resume} onContinue={openVideo} />
+      {twoPaneGroup ? (
+        <View style={styles.splitRoot}>
+          {group ? (
+            <View style={{ width: sidebarWidth }}>
+              <GroupHero group={group} resume={resume} onContinue={openVideo} variant="sidebar" />
             </View>
-          ) : null
-        }
-        ListEmptyComponent={
-          loading ? null : (
-            <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.xl * 2, gap: spacing.sm }}>
-              <Ionicons name="film-outline" size={56} color={colors.surfaceVariant ?? '#444'} />
-              <AppText variant="headline">No videos in this group</AppText>
-            </View>
-          )
-        }
-        contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.xl + insets.bottom }}
-        bounces={true}
-        overScrollMode="always"
-      />
+          ) : null}
+          <View style={styles.splitList}>{episodeList}</View>
+        </View>
+      ) : (
+        episodeList
+      )}
 
       {/* Floating controls use artwork chips on both the banner and the page. */}
       {selectedIds.size === 0 ? (
@@ -432,6 +455,8 @@ export default function GroupDetailScreen() {
 }
 
 const styles = StyleSheet.create({
+  splitRoot: { flex: 1, flexDirection: 'row' },
+  splitList: { flex: 1 },
   bleed: { overflow: 'hidden' },
   floatingControl: { position: 'absolute', zIndex: 10 },
   seasonHeader: { flexDirection: 'row', alignItems: 'center' },

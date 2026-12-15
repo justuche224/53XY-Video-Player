@@ -3,7 +3,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import { AppText } from './app-text';
+import { adaptiveSheetStyle } from './constrained-container';
 import { useTheme } from '@/theme/theme-provider';
+import { useLayout } from '@/theme/use-layout';
 
 export interface OverflowAction {
   icon: React.ComponentProps<typeof Ionicons>['name'];
@@ -28,6 +30,7 @@ export function OverflowMenuSheet({
   onClose: () => void;
 }) {
   const { colors, radius, spacing } = useTheme();
+  const { widthClass } = useLayout();
   const insets = useSafeAreaInsets();
 
   if (!visible) return null;
@@ -38,6 +41,7 @@ export function OverflowMenuSheet({
         <Pressable
           style={[
             styles.sheet,
+            adaptiveSheetStyle(widthClass !== 'compact'),
             {
               backgroundColor: colors.surface ?? '#1b1b1b',
               borderTopLeftRadius: radius.xl,

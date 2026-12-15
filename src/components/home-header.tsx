@@ -10,6 +10,7 @@ import { SegmentedTabs } from './segmented-tabs';
 import { Wordmark } from './wordmark';
 import { ON_ARTWORK } from '@/theme/resolve-theme';
 import { useTheme } from '@/theme/theme-provider';
+import { useLayout } from '@/theme/use-layout';
 
 export type LibraryMode = 'name' | 'folder';
 export type LibraryLayout = 'grid' | 'list';
@@ -50,10 +51,12 @@ export function HomeHeader({
 }) {
   const { colors, spacing } = useTheme();
   const insets = useSafeAreaInsets();
+  const { isShortLandscape, horizontalPadding, widthClass } = useLayout();
   // Open when the user taps search, and kept open while a query is active so
   // results never show with no visible way to clear them.
   const [searchOpen, setSearchOpen] = useState(false);
   const showSearch = searchOpen || query.length > 0;
+  const inlineTabs = isShortLandscape && !showSearch;
 
   const scrimStyle = useAnimatedStyle(() => ({ opacity: 1 - progress.value }));
   const solidStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
@@ -86,8 +89,8 @@ export function HomeHeader({
         ]}
       />
 
-      <View style={{ paddingTop: insets.top + spacing.sm, paddingHorizontal: spacing.lg }}>
-        <View style={[styles.row, { gap: spacing.sm, minHeight: 48 }]}>
+      <View style={{ paddingTop: insets.top + spacing.sm, paddingHorizontal: horizontalPadding }}>
+        <View style={[styles.row, { gap: spacing.sm, minHeight: 48, paddingBottom: inlineTabs ? spacing.sm : 0 }]}>
           {showSearch ? (
             <View style={styles.grow}>
               <SearchBar
@@ -104,7 +107,15 @@ export function HomeHeader({
               {refreshing ? (
                 <ActivityIndicator size="small" color={ON_ARTWORK.secondary} />
               ) : null}
-              <View style={styles.grow} />
+              {inlineTabs ? (
+                <View style={styles.inlineTabsWrap}>
+                  <View style={styles.inlineTabsInner}>
+                    <SegmentedTabs value={mode} onChange={onModeChange} tone="artwork" />
+                  </View>
+                </View>
+              ) : (
+                <View style={styles.grow} />
+              )}
               <IconButton
                 name="search"
                 tone="artwork"
@@ -127,9 +138,16 @@ export function HomeHeader({
           )}
         </View>
 
-        <View style={{ paddingTop: spacing.sm, paddingBottom: spacing.md }}>
-          <SegmentedTabs value={mode} onChange={onModeChange} tone="artwork" />
-        </View>
+        {!inlineTabs ? (
+          <View
+            style={[
+              { paddingTop: spacing.sm, paddingBottom: spacing.md },
+              widthClass !== 'compact' && styles.wideTabs,
+            ]}
+          >
+            <SegmentedTabs value={mode} onChange={onModeChange} tone="artwork" />
+          </View>
+        ) : null}
       </View>
     </View>
   );
@@ -139,4 +157,7 @@ const styles = StyleSheet.create({
   pinned: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10 },
   row: { flexDirection: 'row', alignItems: 'center' },
   grow: { flex: 1 },
+  inlineTabsWrap: { flex: 1, alignItems: 'center', paddingHorizontal: 8 },
+  inlineTabsInner: { width: '100%', maxWidth: 320 },
+  wideTabs: { maxWidth: 360 },
 });

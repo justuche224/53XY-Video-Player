@@ -28,6 +28,13 @@ describe('heroHeight', () => {
       expect(Number.isInteger(heroHeight(h, 33))).toBe(true);
     }
   });
+
+  it('uses a compact band in short landscape windows', () => {
+    expect(heroHeight(360, 0, true)).toBe(194);
+    expect(heroHeight(300, 0, true)).toBe(180);
+    expect(heroHeight(460, 0, true)).toBe(220);
+    expect(heroHeight(360, 24, true)).toBe(218);
+  });
 });
 
 describe('groupHeroHeight', () => {
@@ -45,6 +52,13 @@ describe('groupHeroHeight', () => {
     for (const h of [640, 800, 915, 1200]) {
       expect(groupHeroHeight(h, 33)).toBeLessThan(heroHeight(h, 33));
     }
+  });
+
+  it('uses a compact band in short landscape windows', () => {
+    expect(groupHeroHeight(360, 0, true)).toBe(162);
+    expect(groupHeroHeight(280, 0, true)).toBe(140);
+    expect(groupHeroHeight(460, 0, true)).toBe(180);
+    expect(groupHeroHeight(360, 0, true)).toBeLessThan(heroHeight(360, 0, true));
   });
 });
 
