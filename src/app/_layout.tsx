@@ -184,6 +184,7 @@ function useSplashWatchdog(timeoutMs = 5000) {
  * propagates new props to descendants once the provider has mounted.
  */
 function RootShell() {
+  const { colors } = useTheme();
   const [initialIntentResolved, setInitialIntentResolved] = useState(false);
   const handleInitialIntentResolved = useCallback(() => setInitialIntentResolved(true), []);
 
@@ -193,11 +194,23 @@ function RootShell() {
       <LibraryOnboardingGate initialIntentResolved={initialIntentResolved} />
       <ThemedStatusBar />
       <ThumbnailSweep />
-      <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          animation: 'default',
+          contentStyle: { backgroundColor: colors.background },
+        }}>
         <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="group" />
-        <Stack.Screen name="player" options={{ animation: 'default' }} />
+        <Stack.Screen
+          name="player"
+          options={{
+            presentation: 'transparentModal',
+            animation: 'none',
+            contentStyle: { backgroundColor: 'transparent' },
+          }}
+        />
         <Stack.Screen name="playlist" />
         <Stack.Screen name="moment" />
         <Stack.Screen name="add-to-playlist" />

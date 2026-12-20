@@ -35,7 +35,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       foregroundImage: './assets/images/android/adaptive-icon.png',
       monochromeImage: './assets/images/android/monochrome.png',
     },
-    predictiveBackGestureEnabled: false,
+    predictiveBackGestureEnabled: true,
     intentFilters: [
       {
         action: 'VIEW',

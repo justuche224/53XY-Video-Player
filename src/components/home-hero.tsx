@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,6 +13,7 @@ import { parseEpisode } from '@/library/parse-episode';
 import type { LibraryVideo } from '@/library/types';
 import { THUMB_WIDTH_HERO } from '@/media/thumb-policy';
 import { formatTime } from '@/player/format-time';
+import { measureAndLaunchPlayer } from '@/player/use-player-transition-source';
 import { heroHeight } from '@/theme/layout';
 import { ON_ARTWORK } from '@/theme/resolve-theme';
 import { useTheme } from '@/theme/theme-provider';
@@ -48,6 +50,7 @@ export function HomeHero({
   const { height: windowHeight } = useWindowDimensions();
   const { widthClass, isShortLandscape, horizontalPadding } = useLayout();
   const reducedMotion = useReducedMotion();
+  const heroRef = useRef<View>(null);
 
   const height = heroHeight(windowHeight, insets.top, isShortLandscape);
   const isWide = widthClass !== 'compact';
@@ -71,7 +74,7 @@ export function HomeHero({
         : '';
 
   return (
-    <View style={{ height }}>
+    <View ref={heroRef} collapsable={false} style={{ height }}>
       <Animated.View
         style={StyleSheet.absoluteFill}
         entering={reducedMotion ? undefined : FadeIn.duration(400)}>
@@ -125,7 +128,13 @@ export function HomeHero({
           <PillButton
             label={kind === 'continue' ? 'Continue' : 'Play'}
             icon="play_arrow"
-            onPress={onPlay}
+            onPress={() =>
+              measureAndLaunchPlayer(heroRef.current, {
+                video,
+                sourceRadius: 0,
+                navigate: onPlay,
+              })
+            }
             tone="filled"
           />
           {onOpenGroup ? (

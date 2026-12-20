@@ -52,6 +52,7 @@ export const HistoryRow = memo(function HistoryRow({
         watched={watched}
         durationMs={video.durationMs}
         onPress={onPress}
+        transitionVideo={video}
       />
     </ReanimatedSwipeable>
   );

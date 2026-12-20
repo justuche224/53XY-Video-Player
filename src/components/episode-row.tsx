@@ -37,6 +37,7 @@ export function EpisodeRow({
       selected={selected}
       watched={watched}
       badge={isNew ? 'NEW' : undefined}
+      transitionVideo={video}
     />
   );
 }

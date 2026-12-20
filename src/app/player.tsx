@@ -10,7 +10,7 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import type { SubtitleTrack, AudioTrack, TimeUpdateEventPayload, VideoPlayer } from 'expo-video';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, PixelRatio, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { AppState, BackHandler, PixelRatio, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import type { AppStateStatus } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -92,6 +92,7 @@ import { AutoplayCard } from '@/components/player/autoplay-card';
 import { SleepSheet } from '@/components/player/sleep-sheet';
 import { CreditsNudgeSnackbar, ShowSheet } from '@/components/player/show-sheet';
 import { PlayerToast } from '@/components/player/player-toast';
+import { PlayerTransitionOverlay, usePlayerTransition } from '@/components/player/player-transition-stage';
 import { PlayerPressableScale } from '@/components/player/player-pressable-scale';
 import { ChromeButton } from '@/components/player/chrome-button';
 import { SystemVolume } from '@/native/system-volume';
@@ -1922,6 +1923,24 @@ export default function PlayerScreen() {
   const canUsePiP = pictureInPicture && screenFocused;
   const autoEnterPiP = canUsePiP && playing && !anySheetOpen;
 
+  const transition = usePlayerTransition({
+    videoId,
+    windowWidth: screen.width,
+    windowHeight: screen.height,
+    onCompleteDismiss: () => router.back(),
+  });
+
+  // Intercept Android back while the player stage is active (no sheet, lock,
+  // or coach card up) so hardware back triggers the reverse thumbnail morph.
+  useEffect(() => {
+    if (anySheetOpen || showCoach || locked || inPiP) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      transition.dismiss();
+      return true;
+    });
+    return () => sub.remove();
+  }, [anySheetOpen, showCoach, locked, inPiP, transition]);
+
   return (
     // Screen-level gesture root, FORCED ACTIVE. expo-video's native VideoView
     // (a SurfaceView) sits behind the gesture layer; on an orientation change —
@@ -1939,6 +1958,14 @@ export default function PlayerScreen() {
       <Stack.Screen options={{ headerShown: false }} />
       <StatusBar hidden />
 
+      {/* OLED black backdrop animated independently so the library screen stays
+          visible behind the shared thumbnail while entering and dismissing. */}
+      <Animated.View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, styles.backdrop, transition.backdropStyle]}
+      />
+
+      <Animated.View style={[StyleSheet.absoluteFill, transition.contentStyle]}>
       {/* Layer 1: Video — always mounted so playback/progress are never broken.
           The pointerEvents="none" wrapper keeps the native video view out of
           touch dispatch entirely: expo-video's Android VideoView overrides
@@ -1953,6 +1980,7 @@ export default function PlayerScreen() {
           contentFit={zoomState.kind === 'mode' && zoomState.mode === 'stretch' ? 'fill' : 'contain'}
           allowsPictureInPicture={canUsePiP}
           startsPictureInPictureAutomatically={autoEnterPiP}
+          onFirstFrameRender={transition.onFirstFrameRender}
           onPictureInPictureStart={() => setInPiP(true)}
           onPictureInPictureStop={() => setInPiP(false)}
         />
@@ -1999,7 +2027,7 @@ export default function PlayerScreen() {
             >
               <TopBar
                 title={title ?? ''}
-                onBack={() => router.back()}
+                onBack={transition.dismiss}
                 right={topBarRight}
               />
               <CenterControls
@@ -2276,6 +2304,9 @@ export default function PlayerScreen() {
           gesture-arena warning in gesture-coach-card.tsx — this is a plain
           overlay, not wired into any gesture relation. */}
       {!inPiP && showCoach ? <GestureCoachCard onDismiss={playerCoach.dismiss} /> : null}
+      </Animated.View>
+
+      <PlayerTransitionOverlay props={transition.overlayProps} />
     </GestureHandlerRootView>
   );
 }
@@ -2283,6 +2314,9 @@ export default function PlayerScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+    backgroundColor: 'transparent',
+  },
+  backdrop: {
     backgroundColor: '#000',
   },
   topBarActions: {

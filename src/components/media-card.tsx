@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
+
 import { AppIcon } from './app-icon';
 import { AppText } from './app-text';
 import { DurationBadge } from './duration-badge';
@@ -7,6 +8,8 @@ import { CLEAR, Gradient } from './gradient';
 import { PressableScale } from './pressable-scale';
 import { ProgressBar } from './progress-bar';
 import { WatchedBadge } from './watched-badge';
+import type { LibraryVideo } from '@/library/types';
+import { measureAndLaunchPlayer } from '@/player/use-player-transition-source';
 import { RADIUS } from '@/theme/resolve-theme';
 import { useTheme } from '@/theme/theme-provider';
 
@@ -29,6 +32,7 @@ export function MediaCard({
   selected = false,
   watched = false,
   badge,
+  transitionVideo,
 }: {
   thumbnail: ReactNode;
   title: string;
@@ -40,11 +44,28 @@ export function MediaCard({
   selected?: boolean;
   watched?: boolean;
   badge?: string;
+  /** When set and the tap launches `/player`, captures this poster's rect for the shared zoom transition. */
+  transitionVideo?: LibraryVideo;
 }) {
   const { colors, spacing, radius, elevation, shadow, isDark } = useTheme();
+  const posterRef = useRef<View>(null);
+  const handlePress = onPress
+    ? () => {
+        if (transitionVideo && !selected) {
+          measureAndLaunchPlayer(posterRef.current, {
+            video: transitionVideo,
+            sourceRadius: radius.md,
+            navigate: onPress,
+          });
+        } else {
+          onPress();
+        }
+      }
+    : undefined;
+
   return (
     <PressableScale
-      onPress={onPress}
+      onPress={handlePress}
       onLongPress={onLongPress}
       morph={{ from: RADIUS.lg, to: RADIUS.xl }}
       style={{
@@ -63,6 +84,8 @@ export function MediaCard({
         boxShadow: isDark ? 'none' : shadow(1),
       }}>
       <View
+        ref={posterRef}
+        collapsable={false}
         style={[
           styles.poster,
           { borderRadius: radius.md, backgroundColor: colors.surfaceVariant ?? '#222' },

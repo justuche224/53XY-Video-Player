@@ -57,6 +57,7 @@ export function PlaylistItemRow({
       watched={watched}
       durationMs={video.durationMs}
       onPress={onPress}
+      transitionVideo={video}
       trailing={handle}
     />
   );

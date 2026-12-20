@@ -35,6 +35,7 @@ export const GroupCard = memo(function GroupCard({
       selected={selected}
       watched={watched}
       badge={newCount > 0 ? `${newCount} new` : undefined}
+      transitionVideo={group.count === 1 ? group.items[0] : undefined}
     />
   );
 });

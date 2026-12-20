@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
+
 import { AppIcon } from './app-icon';
 import { AppText } from './app-text';
 import { DurationBadge } from './duration-badge';
@@ -7,6 +8,8 @@ import { CLEAR, Gradient } from './gradient';
 import { PressableScale } from './pressable-scale';
 import { ProgressBar } from './progress-bar';
 import { WatchedBadge } from './watched-badge';
+import type { LibraryVideo } from '@/library/types';
+import { measureAndLaunchPlayer } from '@/player/use-player-transition-source';
 import { RADIUS } from '@/theme/resolve-theme';
 import { useTheme } from '@/theme/theme-provider';
 
@@ -32,6 +35,7 @@ export function MediaRow({
   selected = false,
   watched = false,
   badge,
+  transitionVideo,
 }: {
   thumbnail: ReactNode;
   title: string;
@@ -46,11 +50,28 @@ export function MediaRow({
   selected?: boolean;
   watched?: boolean;
   badge?: string;
+  /** When set and the tap launches `/player`, captures this thumbnail's rect for the shared zoom transition. */
+  transitionVideo?: LibraryVideo;
 }) {
   const { colors, spacing, radius, elevation } = useTheme();
+  const thumbRef = useRef<View>(null);
+  const handlePress = onPress
+    ? () => {
+        if (transitionVideo && !selected) {
+          measureAndLaunchPlayer(thumbRef.current, {
+            video: transitionVideo,
+            sourceRadius: radius.md,
+            navigate: onPress,
+          });
+        } else {
+          onPress();
+        }
+      }
+    : undefined;
+
   return (
     <PressableScale
-      onPress={onPress}
+      onPress={handlePress}
       onLongPress={onLongPress}
       morph={{ from: RADIUS.lg, to: RADIUS.xl }}
       style={[
@@ -68,6 +89,8 @@ export function MediaRow({
         },
       ]}>
       <View
+        ref={thumbRef}
+        collapsable={false}
         style={[
           styles.thumb,
           {

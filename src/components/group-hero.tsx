@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -9,6 +10,7 @@ import { formatEpisodeLabel } from '@/library/episode-label';
 import { parseEpisode } from '@/library/parse-episode';
 import type { Group, LibraryVideo } from '@/library/types';
 import { formatTime } from '@/player/format-time';
+import { measureAndLaunchPlayer } from '@/player/use-player-transition-source';
 import { groupHeroHeight } from '@/theme/layout';
 import { ON_ARTWORK } from '@/theme/resolve-theme';
 import { useTheme } from '@/theme/theme-provider';
@@ -39,6 +41,7 @@ export function GroupHero({
   const { height: windowHeight } = useWindowDimensions();
   const { isShortLandscape } = useLayout();
   const isSidebar = variant === 'sidebar';
+  const heroRef = useRef<View>(null);
 
   const totalMs = group.items.reduce((acc, v) => acc + (v.durationMs ?? 0), 0);
   const meta = [
@@ -54,7 +57,7 @@ export function GroupHero({
   const buttonLabel = resume ? (label ? `Continue ${label}` : 'Continue') : 'Play';
 
   return (
-    <View style={isSidebar ? styles.sidebarRoot : { height: groupHeroHeight(windowHeight, insets.top, isShortLandscape) }}>
+    <View ref={heroRef} collapsable={false} style={isSidebar ? styles.sidebarRoot : { height: groupHeroHeight(windowHeight, insets.top, isShortLandscape) }}>
       <ThumbnailCollage videos={group.items} style={StyleSheet.absoluteFill} />
       {/* Top scrim keeps the floating back button legible; bottom gradient melts
           the artwork into the list, same recipe as the Home hero. */}
@@ -98,7 +101,18 @@ export function GroupHero({
         </AppText>
         {target ? (
           <View style={[styles.actions, { marginTop: spacing.sm }]}>
-            <PillButton label={buttonLabel} icon="play_arrow" onPress={() => onContinue(target)} tone="filled" />
+            <PillButton
+              label={buttonLabel}
+              icon="play_arrow"
+              onPress={() =>
+                measureAndLaunchPlayer(heroRef.current, {
+                  video: target,
+                  sourceRadius: 0,
+                  navigate: () => onContinue(target),
+                })
+              }
+              tone="filled"
+            />
           </View>
         ) : null}
       </View>

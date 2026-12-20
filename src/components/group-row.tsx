@@ -38,6 +38,7 @@ export const GroupRow = memo(function GroupRow({
       selected={selected}
       watched={watched}
       badge={newCount > 0 ? `${newCount} new` : undefined}
+      transitionVideo={group.count === 1 ? group.items[0] : undefined}
       trailing={selected ? undefined : <AppIcon name="chevron_right" size={icon.md} color={colors.onSurfaceVariant ?? colors.onSurface} />}
     />
   );
