@@ -83,7 +83,7 @@ export function ShowSheet({
       visible
       onDismiss={onClose}
       contentStyle={{ paddingHorizontal: spacing.lg, maxHeight: 520 }}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: spacing.sm }}>
+      <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ gap: spacing.sm }}>
             <Text accessibilityRole="header" style={[styles.header, labelColor]}>{showTitle}</Text>
             <Text style={labelColor}>Intro skip</Text>
             <View style={styles.chips}>

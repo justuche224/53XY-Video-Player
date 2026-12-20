@@ -68,10 +68,71 @@ export function resolveVideoAspectRatio(
   return DEFAULT_ASPECT_RATIO;
 }
 
+export interface MorphTransform {
+  translateX: number;
+  translateY: number;
+  scaleX: number;
+  scaleY: number;
+  borderRadius: number;
+  innerScaleX: number;
+  innerScaleY: number;
+}
+
+/**
+ * Computes pure-GPU FLIP transforms to morph a fixed-size container placed at
+ * `targetRect` from `sourceRect` (`progress = 0`) to `targetRect`
+ * (`progress = 1`), plus isotropic inner counter-scales so the thumbnail image
+ * behaves like `contentFit="cover"` at every frame with zero aspect distortion
+ * and zero per-frame Yoga layout passes.
+ */
+export function computeMorphTransform(
+  sourceRect: ScreenRect,
+  targetRect: ScreenRect,
+  sourceRadius: number,
+  progress: number,
+): MorphTransform {
+  'worklet';
+  const safeDstW = Math.max(1, targetRect.width);
+  const safeDstH = Math.max(1, targetRect.height);
+
+  const srcCx = sourceRect.x + sourceRect.width / 2;
+  const srcCy = sourceRect.y + sourceRect.height / 2;
+  const dstCx = targetRect.x + safeDstW / 2;
+  const dstCy = targetRect.y + safeDstH / 2;
+
+  const startSx = Math.max(0.01, sourceRect.width / safeDstW);
+  const startSy = Math.max(0.01, sourceRect.height / safeDstH);
+
+  const inv = 1 - progress;
+  const translateX = (srcCx - dstCx) * inv;
+  const translateY = (srcCy - dstCy) * inv;
+  const scaleX = Math.max(0.01, startSx + (1 - startSx) * progress);
+  const scaleY = Math.max(0.01, startSy + (1 - startSy) * progress);
+
+  const visualRadius = Math.max(0, sourceRadius * inv);
+  const minScale = Math.max(0.15, Math.min(scaleX, scaleY));
+  const borderRadius = Math.min(safeDstW / 2, safeDstH / 2, visualRadius / minScale);
+
+  const coverScale = Math.max(scaleX, scaleY);
+  const innerScaleX = coverScale / scaleX;
+  const innerScaleY = coverScale / scaleY;
+
+  return {
+    translateX,
+    translateY,
+    scaleX,
+    scaleY,
+    borderRadius,
+    innerScaleX,
+    innerScaleY,
+  };
+}
+
 /**
  * True when dismissing `/player` can accurately morph back into the tapped
  * source thumbnail: same video is still playing and the window orientation /
- * geometry hasn't shifted significantly (allowing for status/nav bar hiding).
+ * geometry hasn't shifted significantly (allowing for status/nav bar hiding
+ * and edge-to-edge full-screen stage measurement).
  */
 export function canReverseTransition(
   payload: PlayerTransitionPayload | null,
@@ -86,7 +147,7 @@ export function canReverseTransition(
   if (!sameOrientation) return false;
   const dw = Math.abs(payload.originWindow.width - currentWindow.width);
   const dh = Math.abs(payload.originWindow.height - currentWindow.height);
-  return dw <= 48 && dh <= 96;
+  return dw <= 48 && dh <= 160;
 }
 
 /**
@@ -105,6 +166,12 @@ export function peekPlayerTransition(videoId?: string): PlayerTransitionPayload 
   return pendingTransition;
 }
 
-export function clearPlayerTransition(): void {
+/**
+ * Clears the stashed payload. When `expected` is provided, only clears if the
+ * stash still holds that exact payload so an unmounting player can never wipe
+ * a transition freshly stashed for the next tap.
+ */
+export function clearPlayerTransition(expected?: PlayerTransitionPayload | null): void {
+  if (expected && pendingTransition !== expected) return;
   pendingTransition = null;
 }

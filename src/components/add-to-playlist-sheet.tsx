@@ -112,7 +112,7 @@ export function AddToPlaylistSheet({
         <FlatList
           data={playlists}
           keyExtractor={(item) => item.id}
-          style={{ marginTop: spacing.md }}
+          style={{ marginTop: spacing.md, flexGrow: 0 }}
           ListEmptyComponent={
             <AppText variant="body" style={{ color: colors.onSurfaceVariant, textAlign: 'center', marginTop: spacing.xl }}>
               No playlists yet. Create one to get started!

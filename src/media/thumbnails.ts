@@ -1,4 +1,4 @@
-import { Directory, File, Paths } from 'expo-file-system';
+import { Directory, Paths } from 'expo-file-system';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { getThumbState, recordThumbFailure, setThumbResult } from '@/db/thumbs-repo';
@@ -6,10 +6,16 @@ import type { LibraryVideo } from '@/library/types';
 import { pLimit } from '@/lib/p-limit';
 import { FrameGrabber } from '@/native/frame-grabber';
 import {
+  evictThumbnailUri,
+  getExistingThumbnailUri,
+  recordThumbnailUri,
+  THUMB_DIR,
+  thumbFile,
+} from './thumb-cache';
+import {
   candidatePositions,
   decideThumbAction,
   siblingWidthsToDelete,
-  thumbFileName,
   THUMB_MIN_SCORE,
   THUMB_QUALITY_CARD,
   THUMB_QUALITY_HERO,
@@ -18,12 +24,7 @@ import {
   THUMB_WIDTH_HERO,
 } from './thumb-policy';
 
-/**
- * Thumbnails live in the *document* directory, not the cache: Android evicts
- * cached files under storage pressure, which is how a stored uri could end up
- * pointing at nothing.
- */
-const THUMB_DIR = 'thumbnails';
+export { getExistingThumbnailUri };
 
 /** Shared with the background sweep, so total extraction concurrency stays bounded. */
 const limit = pLimit(3);
@@ -46,10 +47,6 @@ const OTHER_WIDTHS = [THUMB_WIDTH_HERO];
  * lose.
  */
 const inFlight = new Map<string, Promise<string | null>>();
-
-function thumbFile(videoId: string, width: number): File {
-  return new File(new Directory(Paths.document, THUMB_DIR), thumbFileName(videoId, width));
-}
 
 function ensureThumbDir(): void {
   const dir = new Directory(Paths.document, THUMB_DIR);
@@ -79,6 +76,7 @@ export function deleteThumbnailsByIds(videoIds: string[]): void {
   for (const videoId of videoIds) {
     for (const width of widths) {
       if (inFlight.has(`${videoId}@${width}`)) continue;
+      evictThumbnailUri(videoId, width);
       try {
         const file = thumbFile(videoId, width);
         if (file.exists) file.delete();
@@ -105,6 +103,7 @@ function deleteSiblingThumbnails(videoId: string): void {
     OTHER_WIDTHS.filter((width) => inFlight.has(`${videoId}@${width}`)),
   );
   for (const width of siblingWidthsToDelete(OTHER_WIDTHS, inFlightWidths)) {
+    evictThumbnailUri(videoId, width);
     try {
       const file = thumbFile(videoId, width);
       if (file.exists) file.delete();
@@ -149,12 +148,18 @@ async function resolveThumbnail(
   const isCard = width === THUMB_WIDTH_CARD;
   const action = decideThumbAction(state, file.exists, isCard);
 
-  if (action === 'serve') return file.uri;
+  if (action === 'serve') {
+    recordThumbnailUri(video.id, width, file.uri);
+    return file.uri;
+  }
   if (action === 'give-up') return null;
 
   return limit(async () => {
     // Re-check existence in case the file appeared while queued.
-    if (decideThumbAction(state, file.exists, isCard) === 'serve') return file.uri;
+    if (decideThumbAction(state, file.exists, isCard) === 'serve') {
+      recordThumbnailUri(video.id, width, file.uri);
+      return file.uri;
+    }
 
     // The card frame already picked a good moment; match it rather than re-scoring.
     const positionsMs =
@@ -177,6 +182,7 @@ async function resolveThumbnail(
         await setThumbResult(db, video.id, result.uri, result.positionMs, THUMB_VERSION);
         deleteSiblingThumbnails(video.id);
       }
+      recordThumbnailUri(video.id, width, result.uri);
       return result.uri;
     } catch {
       if (isCard) await recordThumbFailure(db, video.id, THUMB_VERSION);

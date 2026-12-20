@@ -86,6 +86,7 @@ export function ExpressiveSheet({
               style={[
                 {
                   width: sheetWidth,
+                  flexShrink: 0,
                   ...(fixedHeight !== undefined ? { height: fixedHeight } : null),
                   paddingBottom: insets.bottom + spacing.md,
                 },
@@ -141,9 +142,7 @@ export function ExpressiveSheet({
 
 const styles = StyleSheet.create({
   composeAnchor: {
-    position: 'absolute',
-    width: 0,
-    height: 0,
+    ...StyleSheet.absoluteFill,
   },
   fill: {
     flex: 1,

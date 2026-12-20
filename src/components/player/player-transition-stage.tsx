@@ -2,7 +2,6 @@ import { Image } from 'expo-image';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, type ViewStyle } from 'react-native';
 import Animated, {
-  interpolate,
   type AnimatedStyle,
   useAnimatedStyle,
   useReducedMotion,
@@ -15,6 +14,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import {
   canReverseTransition,
   clearPlayerTransition,
+  computeMorphTransform,
   computePlayerTargetRect,
   peekPlayerTransition,
   type PlayerTransitionPayload,
@@ -22,31 +22,32 @@ import {
 } from '@/player/player-transition';
 import { MOTION } from '@/theme/motion';
 
-const FIRST_FRAME_TIMEOUT_MS = 450;
+const FIRST_FRAME_TIMEOUT_MS = 500;
 const FALLBACK_DISMISS_MS = 160;
 
 export interface PlayerTransitionController {
   backdropStyle: AnimatedStyle<ViewStyle>;
   contentStyle: AnimatedStyle<ViewStyle>;
   overlayProps: PlayerTransitionOverlayProps | null;
+  isEntering: boolean;
+  isDismissing: boolean;
   onFirstFrameRender: () => void;
   dismiss: () => void;
 }
 
 export interface PlayerTransitionOverlayProps {
   thumbUri: string;
-  sourceRect: ScreenRect;
   targetRect: ScreenRect;
-  sourceRadius: number;
   morphStyle: AnimatedStyle<ViewStyle>;
+  imageStyle: AnimatedStyle<ViewStyle>;
 }
 
 /**
  * Coordinates the Android-native-feel thumbnail-to-player shared transition:
  * - Enter: morphs the tapped thumbnail from `sourceRect` + `sourceRadius` into
- *   the video's letterboxed `targetRect` with `MOTION.defaultSpatial` while
- *   fading the OLED black backdrop in, then crossfades cleanly once
- *   `VideoView.onFirstFrameRender` fires.
+ *   the video's letterboxed `targetRect` via pure GPU FLIP transforms (zero
+ *   layout properties animated per frame) while fading the OLED black backdrop
+ *   in, then crossfades cleanly once `VideoView.onFirstFrameRender` fires.
  * - Dismiss: reverses the morph back into `sourceRect` when the same video and
  *   orientation are active, or falls back to a crisp M3 scale-down + fade-out.
  */
@@ -94,8 +95,8 @@ export function usePlayerTransition({
     payload?.aspectRatio,
   );
 
-  // Store latest source/target coordinates in shared values so the worklet
-  // interpolates cleanly without re-creating animated styles mid-flight.
+  // Store source/target coordinates in shared values so the UI-thread worklet
+  // computes GPU transforms cleanly without recreating animated styles.
   const srcX = useSharedValue(payload?.sourceRect.x ?? 0);
   const srcY = useSharedValue(payload?.sourceRect.y ?? 0);
   const srcW = useSharedValue(payload?.sourceRect.width ?? windowWidth);
@@ -129,7 +130,9 @@ export function usePlayerTransition({
     }
   }, [revealLiveVideo]);
 
-  // Kick off the enter animation on mount.
+  // Kick off the enter animation on the first VSync after mount commit so
+  // PlayerScreen's synchronous player/hook mount work never eats the first
+  // 100ms of the spring curve and causes a mid-flight teleport.
   useEffect(() => {
     if (reducedMotion) {
       backdropOpacity.value = 1;
@@ -138,9 +141,8 @@ export function usePlayerTransition({
       return;
     }
 
-    backdropOpacity.value = withSpring(1, MOTION.defaultEffects);
-
     if (!hasSharedThumb) {
+      backdropOpacity.value = withSpring(1, MOTION.fastEffects);
       contentOpacity.value = withTiming(1, { duration: 160 });
       return;
     }
@@ -150,9 +152,13 @@ export function usePlayerTransition({
       maybeFinishEnter();
     };
 
-    morphProgress.value = withSpring(1, MOTION.defaultSpatial, (finished) => {
-      'worklet';
-      if (finished) scheduleOnRN(onMorphSettled);
+    const rafId = requestAnimationFrame(() => {
+      if (dismissingRef.current) return;
+      backdropOpacity.value = withSpring(1, MOTION.fastEffects);
+      morphProgress.value = withSpring(1, MOTION.defaultSpatial, (finished) => {
+        'worklet';
+        if (finished) scheduleOnRN(onMorphSettled);
+      });
     });
 
     // Safety timer: even if `onFirstFrameRender` hasn't fired (e.g. audio-only
@@ -165,15 +171,18 @@ export function usePlayerTransition({
       revealLiveVideo();
     }, FIRST_FRAME_TIMEOUT_MS);
 
-    return () => clearTimeout(safety);
+    return () => {
+      cancelAnimationFrame(rafId);
+      clearTimeout(safety);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Clear the ephemeral stash and any pending timer when unmounting so a future
-  // external launch never picks up a stale rect.
+  // Clear only our own stashed payload on unmount so a future rapid tap is
+  // never wiped by an outgoing player's cleanup.
   useEffect(() => () => {
     if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current);
-    clearPlayerTransition();
+    clearPlayerTransition(payloadRef.current);
   }, []);
 
   const onFirstFrameRender = useCallback(() => {
@@ -189,7 +198,7 @@ export function usePlayerTransition({
       clearTimeout(dismissTimerRef.current);
       dismissTimerRef.current = null;
     }
-    clearPlayerTransition();
+    clearPlayerTransition(payloadRef.current);
     dismissCallbackRef.current();
   }, []);
 
@@ -224,12 +233,17 @@ export function usePlayerTransition({
     }
 
     // Fallback dismiss: M3 Expressive scale-down + fade-out.
+    // Mark dismissing immediately so Android's SurfaceView detaches on frame 1.
+    setPhase('dismissing');
     backdropOpacity.value = withTiming(0, { duration: FALLBACK_DISMISS_MS });
     contentOpacity.value = withTiming(0, { duration: FALLBACK_DISMISS_MS });
     dismissScale.value = withTiming(0.92, { duration: FALLBACK_DISMISS_MS }, (finished) => {
       'worklet';
       if (finished) scheduleOnRN(finishDismiss);
     });
+    dismissTimerRef.current = setTimeout(() => {
+      finishDismiss();
+    }, FALLBACK_DISMISS_MS + 100);
   }, [
     backdropOpacity,
     contentOpacity,
@@ -253,23 +267,44 @@ export function usePlayerTransition({
     transform: [{ scale: dismissScale.value }],
   }));
 
-  const morphStyle = useAnimatedStyle(() => ({
-    opacity: overlayOpacity.value,
-    left: interpolate(morphProgress.value, [0, 1], [srcX.value, dstX.value]),
-    top: interpolate(morphProgress.value, [0, 1], [srcY.value, dstY.value]),
-    width: interpolate(morphProgress.value, [0, 1], [srcW.value, dstW.value]),
-    height: interpolate(morphProgress.value, [0, 1], [srcH.value, dstH.value]),
-    borderRadius: interpolate(morphProgress.value, [0, 1], [srcR.value, 0]),
-  }));
+  const morphStyle = useAnimatedStyle(() => {
+    const t = computeMorphTransform(
+      { x: srcX.value, y: srcY.value, width: srcW.value, height: srcH.value },
+      { x: dstX.value, y: dstY.value, width: dstW.value, height: dstH.value },
+      srcR.value,
+      morphProgress.value,
+    );
+    return {
+      opacity: overlayOpacity.value,
+      borderRadius: t.borderRadius,
+      transform: [
+        { translateX: t.translateX },
+        { translateY: t.translateY },
+        { scaleX: t.scaleX },
+        { scaleY: t.scaleY },
+      ],
+    };
+  });
+
+  const imageStyle = useAnimatedStyle(() => {
+    const t = computeMorphTransform(
+      { x: srcX.value, y: srcY.value, width: srcW.value, height: srcH.value },
+      { x: dstX.value, y: dstY.value, width: dstW.value, height: dstH.value },
+      srcR.value,
+      morphProgress.value,
+    );
+    return {
+      transform: [{ scaleX: t.innerScaleX }, { scaleY: t.innerScaleY }],
+    };
+  });
 
   const overlayProps: PlayerTransitionOverlayProps | null =
     phase !== 'idle' && payload?.thumbUri
       ? {
           thumbUri: payload.thumbUri,
-          sourceRect: payload.sourceRect,
           targetRect,
-          sourceRadius: payload.sourceRadius,
           morphStyle,
+          imageStyle,
         }
       : null;
 
@@ -277,6 +312,8 @@ export function usePlayerTransition({
     backdropStyle,
     contentStyle,
     overlayProps,
+    isEntering: phase === 'entering',
+    isDismissing: phase === 'dismissing',
     onFirstFrameRender,
     dismiss,
   };
@@ -286,13 +323,25 @@ export function PlayerTransitionOverlay({ props }: { props: PlayerTransitionOver
   if (!props) return null;
   return (
     <View style={styles.layer} pointerEvents="none">
-      <Animated.View style={[styles.card, props.morphStyle]}>
-        <Image
-          source={{ uri: props.thumbUri }}
-          style={StyleSheet.absoluteFill}
-          contentFit="cover"
-          cachePolicy="memory-disk"
-        />
+      <Animated.View
+        style={[
+          styles.card,
+          {
+            left: props.targetRect.x,
+            top: props.targetRect.y,
+            width: props.targetRect.width,
+            height: props.targetRect.height,
+          },
+          props.morphStyle,
+        ]}>
+        <Animated.View style={[StyleSheet.absoluteFill, props.imageStyle]}>
+          <Image
+            source={{ uri: props.thumbUri }}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+          />
+        </Animated.View>
       </Animated.View>
     </View>
   );

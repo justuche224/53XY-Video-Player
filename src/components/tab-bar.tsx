@@ -45,6 +45,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
 
   const count = state.routes.length;
   const tabWidth = rowWidth > 0 ? rowWidth / count : 0;
+  const pillW = tabWidth > 0 ? Math.min(PILL_W, Math.max(40, tabWidth - 6)) : PILL_W;
 
   const pos = useSharedValue(state.index);
   useEffect(() => {
@@ -52,7 +53,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
   }, [state.index, pos, reducedMotion]);
 
   const pillStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: pos.value * tabWidth + (tabWidth - PILL_W) / 2 }],
+    transform: [{ translateX: pos.value * tabWidth + (tabWidth - pillW) / 2 }],
   }));
 
   // Floating tonal pill dock: `surfaceContainerHigh` floats crisply over both
@@ -93,7 +94,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
               style={[
                 styles.pill,
                 {
-                  width: PILL_W,
+                  width: pillW,
                   height: PILL_H,
                   borderRadius: PILL_H / 2,
                   top: PILL_TOP,

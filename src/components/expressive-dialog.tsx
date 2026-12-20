@@ -109,9 +109,7 @@ export function ExpressiveDialog({
 
 const styles = StyleSheet.create({
   composeAnchor: {
-    position: 'absolute',
-    width: 0,
-    height: 0,
+    ...StyleSheet.absoluteFill,
   },
   fill: {
     flex: 1,

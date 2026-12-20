@@ -42,7 +42,9 @@ export function PressableScale({
   const reducedMotion = useReducedMotion();
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: 1 - pressed.value * 0.03 }],
-    ...(morph ? { borderRadius: morph.from + (morph.to - morph.from) * pressed.value } : null),
+    ...(morph
+      ? { borderRadius: Math.max(0, morph.from + (morph.to - morph.from) * pressed.value) }
+      : null),
   }));
   const { isDark } = useTheme();
   const springConfig = resolveSpring(MOTION.fastSpatial, reducedMotion);

@@ -106,7 +106,7 @@ export function TracksSheet({
       skipPartiallyExpanded={false}
       initialFullyExpanded
       contentStyle={{ maxHeight: 480 }}>
-      <ScrollView showsVerticalScrollIndicator={false}>
+      <ScrollView showsVerticalScrollIndicator={false} style={{ flexGrow: 0 }}>
             {showAudioSection && (
               <>
                 <Text

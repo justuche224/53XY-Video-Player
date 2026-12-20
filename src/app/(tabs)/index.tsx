@@ -623,23 +623,23 @@ export default function LibraryScreen() {
         overScrollMode="always"
       />
 
-      <HomeHeader
-        progress={headerProgress}
-        query={query}
-        onQueryChange={setQuery}
-        mode={mode}
-        onModeChange={onMode}
-        layout={layout}
-        onLayoutChange={onLayout}
-        onSortPress={() => setSortOpen(true)}
-        refreshing={refreshing}
-        onHeightChange={(h) => {
-          headerHeightRef.current = h;
-          setHeaderHeight(h);
-        }}
-      />
-
-      {selectedKeys.size > 0 && (
+      {selectedKeys.size === 0 ? (
+        <HomeHeader
+          progress={headerProgress}
+          query={query}
+          onQueryChange={setQuery}
+          mode={mode}
+          onModeChange={onMode}
+          layout={layout}
+          onLayoutChange={onLayout}
+          onSortPress={() => setSortOpen(true)}
+          refreshing={refreshing}
+          onHeightChange={(h) => {
+            headerHeightRef.current = h;
+            setHeaderHeight(h);
+          }}
+        />
+      ) : (
         <ContextualAppBar
           selectedCount={selectedKeys.size}
           onClearSelection={() => setSelectedKeys(new Set())}

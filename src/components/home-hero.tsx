@@ -132,6 +132,7 @@ export function HomeHero({
               measureAndLaunchPlayer(heroRef.current, {
                 video,
                 sourceRadius: 0,
+                preferHero: true,
                 navigate: onPlay,
               })
             }

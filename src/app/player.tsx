@@ -75,6 +75,7 @@ import { getQueue } from '@/player/queue-store';
 import { useLibraryData } from '@/library/library-provider';
 import type { LibraryVideo } from '@/library/types';
 import { useGroups } from '@/library/use-groups';
+import { getExistingThumbnailUri } from '@/media/thumb-cache';
 import { ControlsOverlay } from '@/components/player/controls-overlay';
 import { PlayerGestures } from '@/components/player/player-gestures';
 import { GestureIndicators } from '@/components/player/gesture-indicators';
@@ -234,7 +235,10 @@ export default function PlayerScreen() {
   const videosRef = useRef(videos);
   videosRef.current = videos;
   const source = useMemo(() => {
-    const artwork = videosRef.current.find((v) => v.id === videoId)?.thumbUri ?? undefined;
+    const artwork =
+      videosRef.current.find((v) => v.id === videoId)?.thumbUri ??
+      getExistingThumbnailUri(videoId) ??
+      undefined;
     return {
       uri,
       metadata: { title: title ?? 'Video', artist: '53XY', ...(artwork ? { artwork } : {}) },
@@ -348,6 +352,7 @@ export default function PlayerScreen() {
 
   // ── Zoom / display-mode state ────────────────────────────────────────────
   const screen = useWindowDimensions();
+  const [stageSize, setStageSize] = useState<{ width: number; height: number } | null>(null);
   const pixelRatio = PixelRatio.get();
   const [zoomState, setZoomState] = useState<ZoomState>({ kind: 'mode', mode: 'fit' });
   const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
@@ -1917,29 +1922,38 @@ export default function PlayerScreen() {
     transform: [{ scale: zoomScale.value }],
   }));
 
-  // Only arm Android auto-enter PiP while this screen is focused, actively
-  // playing, and no modal sheet is up — pausing or navigating away immediately
-  // disarms auto-enter so swiping home never shrinks the rest of the app.
-  const canUsePiP = pictureInPicture && screenFocused;
-  const autoEnterPiP = canUsePiP && playing && !anySheetOpen;
-
   const transition = usePlayerTransition({
     videoId,
-    windowWidth: screen.width,
-    windowHeight: screen.height,
-    onCompleteDismiss: () => router.back(),
+    windowWidth: stageSize?.width ?? screen.width,
+    windowHeight: stageSize?.height ?? screen.height,
+    onCompleteDismiss: () => {
+      if (router.canGoBack()) router.back();
+      else router.replace('/(tabs)');
+    },
   });
+
+  // Only arm Android auto-enter PiP while this screen is focused, actively
+  // playing, not dismissing, and no modal sheet is up — pausing or navigating
+  // away immediately disarms auto-enter so swiping home never shrinks the rest
+  // of the app.
+  const canUsePiP = pictureInPicture && screenFocused && !transition.isDismissing;
+  const autoEnterPiP = canUsePiP && playing && !anySheetOpen;
+
+  const { dismiss: dismissPlayer } = transition;
 
   // Intercept Android back while the player stage is active (no sheet, lock,
   // or coach card up) so hardware back triggers the reverse thumbnail morph.
+  // If `/player` is the root route (e.g. cold-start "Open with" external
+  // intent), return false so Android exits cleanly back to the calling app.
   useEffect(() => {
     if (anySheetOpen || showCoach || locked || inPiP) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      transition.dismiss();
+      if (!router.canGoBack()) return false;
+      dismissPlayer();
       return true;
     });
     return () => sub.remove();
-  }, [anySheetOpen, showCoach, locked, inPiP, transition]);
+  }, [anySheetOpen, showCoach, locked, inPiP, dismissPlayer, router]);
 
   return (
     // Screen-level gesture root, FORCED ACTIVE. expo-video's native VideoView
@@ -1954,9 +1968,22 @@ export default function PlayerScreen() {
     // BELOW the surface boundary, so the surface re-grabbing the lock can't
     // cancel the player's gestures. (Documented RNGH workaround for native views
     // that grab the touch lock.)
-    <GestureHandlerRootView style={styles.root} unstable_forceActive>
+    <GestureHandlerRootView
+      style={styles.root}
+      unstable_forceActive
+      onLayout={(e) => {
+        const { width, height } = e.nativeEvent.layout;
+        if (width > 0 && height > 0) {
+          setStageSize((prev) =>
+            prev && prev.width === width && prev.height === height ? prev : { width, height },
+          );
+        }
+      }}>
       <Stack.Screen options={{ headerShown: false }} />
-      <StatusBar hidden />
+      {/* Keep the status bar untouched while entering/dismissing over the
+          library screen so Android doesn't dispatch a WindowInsets reflow
+          mid-morph (shifting the underlying cards and stalling the spring). */}
+      {!transition.isEntering && !transition.isDismissing ? <StatusBar hidden /> : null}
 
       {/* OLED black backdrop animated independently so the library screen stays
           visible behind the shared thumbnail while entering and dismissing. */}
@@ -1973,17 +2000,19 @@ export default function PlayerScreen() {
           into RN (expo/expo#35479). With native controls off and our own
           gesture layer on top, it must never be a touch target. */}
       <Animated.View style={[StyleSheet.absoluteFill, zoomAnimatedStyle]} pointerEvents="none">
-        <VideoView
-          style={StyleSheet.absoluteFill}
-          player={player}
-          nativeControls={false}
-          contentFit={zoomState.kind === 'mode' && zoomState.mode === 'stretch' ? 'fill' : 'contain'}
-          allowsPictureInPicture={canUsePiP}
-          startsPictureInPictureAutomatically={autoEnterPiP}
-          onFirstFrameRender={transition.onFirstFrameRender}
-          onPictureInPictureStart={() => setInPiP(true)}
-          onPictureInPictureStop={() => setInPiP(false)}
-        />
+        {!transition.isDismissing && (
+          <VideoView
+            style={StyleSheet.absoluteFill}
+            player={player}
+            nativeControls={false}
+            contentFit={zoomState.kind === 'mode' && zoomState.mode === 'stretch' ? 'fill' : 'contain'}
+            allowsPictureInPicture={canUsePiP}
+            startsPictureInPictureAutomatically={autoEnterPiP}
+            onFirstFrameRender={transition.onFirstFrameRender}
+            onPictureInPictureStart={() => setInPiP(true)}
+            onPictureInPictureStop={() => setInPiP(false)}
+          />
+        )}
       </Animated.View>
 
       {/* Layer 1.5: External-subtitle text — above the video, below all chrome,

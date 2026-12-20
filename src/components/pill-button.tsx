@@ -44,7 +44,7 @@ export function PillButton({
   return (
     <PressableScale
       onPress={onPress}
-      morph={{ from: RADIUS.pill, to: RADIUS.md }}
+      morph={{ from: 24, to: RADIUS.md }}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
