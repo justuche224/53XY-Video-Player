@@ -146,7 +146,7 @@ export function PlayerSettingsContent() {
 
       <SettingsGroup insetDividers={false}>
         <ListItem
-          icon="bookmark-outline"
+          icon="bookmark"
           title="Moments storage"
           subtitle={
             momentsShared

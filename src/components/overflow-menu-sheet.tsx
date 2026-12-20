@@ -1,24 +1,20 @@
 import { Modal, Pressable, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 
+import { AppIcon, type AppIconName } from './app-icon';
 import { AppText } from './app-text';
 import { adaptiveSheetStyle } from './constrained-container';
 import { useTheme } from '@/theme/theme-provider';
 import { useLayout } from '@/theme/use-layout';
 
 export interface OverflowAction {
-  icon: React.ComponentProps<typeof Ionicons>['name'];
+  icon: AppIconName;
   label: string;
   onPress: () => void;
 }
 
 /**
  * Bottom sheet listing the contextual app bar's lower-frequency actions.
- * Same Modal + backdrop-Pressable + sheet-Pressable pattern as
- * `EditGroupSheet`/`AddToPlaylistSheet`, so it matches the rest of the app's
- * sheets visually and in dismiss behavior (tap backdrop or back button to
- * close).
  */
 export function OverflowMenuSheet({
   visible,
@@ -43,7 +39,7 @@ export function OverflowMenuSheet({
             styles.sheet,
             adaptiveSheetStyle(widthClass !== 'compact'),
             {
-              backgroundColor: colors.surface ?? '#1b1b1b',
+              backgroundColor: colors.surfaceContainerLow ?? colors.surface ?? '#1b1b1b',
               borderTopLeftRadius: radius.xl,
               borderTopRightRadius: radius.xl,
               paddingTop: spacing.sm,
@@ -70,7 +66,7 @@ export function OverflowMenuSheet({
                 onClose();
                 requestAnimationFrame(action.onPress);
               }}>
-              <Ionicons name={action.icon} size={22} color={colors.onSurface} />
+              <AppIcon name={action.icon} size={22} color={colors.onSurface} />
               <AppText variant="body">{action.label}</AppText>
             </Pressable>
           ))}

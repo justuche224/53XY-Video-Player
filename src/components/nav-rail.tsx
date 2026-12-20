@@ -1,21 +1,26 @@
 import type { BottomTabBarProps } from 'expo-router/build/react-navigation/bottom-tabs';
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppIcon } from '@/components/app-icon';
 import { tabIconFor, tabLabelFor } from '@/navigation/tab-icon';
+import { MOTION, resolveSpring } from '@/theme/motion';
 import { NAV_RAIL_WIDTH } from '@/theme/responsive';
 import { useTheme } from '@/theme/theme-provider';
 import { useLayout } from '@/theme/use-layout';
 
-const SPRING = { damping: 18, stiffness: 200, mass: 0.8 };
-
 export function NavRail({ state, navigation }: BottomTabBarProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   const { heightClass } = useLayout();
 
   const compactH = heightClass === 'compact';
@@ -28,15 +33,15 @@ export function NavRail({ state, navigation }: BottomTabBarProps) {
 
   const pos = useSharedValue(state.index);
   useEffect(() => {
-    pos.value = withSpring(state.index, SPRING);
-  }, [state.index, pos]);
+    pos.value = withSpring(state.index, resolveSpring(MOTION.defaultSpatial, reducedMotion));
+  }, [state.index, pos, reducedMotion]);
 
   const step = itemHeight + itemGap;
   const pillStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: pos.value * step + pillTop }],
   }));
 
-  const barBg = colors.background ?? '#1c1b1f';
+  const barBg = colors.surfaceContainerLow ?? colors.background ?? '#1c1b1f';
   const pillBg = colors.secondaryContainer ?? colors.primaryContainer ?? colors.primary;
   const activeFg = colors.onSecondaryContainer ?? colors.onPrimaryContainer ?? colors.onPrimary ?? '#fff';
   const inactiveFg = colors.onSurfaceVariant ?? '#999';
@@ -51,7 +56,6 @@ export function NavRail({ state, navigation }: BottomTabBarProps) {
           paddingTop: insets.top + (compactH ? 4 : 12),
           paddingBottom: insets.bottom + (compactH ? 4 : 12),
           backgroundColor: barBg,
-          borderRightColor: colors.outlineVariant ?? colors.outline ?? 'rgba(255,255,255,0.08)',
         },
       ]}
     >
@@ -91,10 +95,11 @@ export function NavRail({ state, navigation }: BottomTabBarProps) {
               }}
             >
               <View style={[styles.iconBox, { height: pillH }]}>
-                <Ionicons
+                <AppIcon
                   name={focused ? icon.active : icon.inactive}
                   size={iconSize}
                   color={focused ? activeFg : inactiveFg}
+                  weight={focused ? 'bold' : 'regular'}
                 />
               </View>
               <Text
@@ -116,7 +121,6 @@ export function NavRail({ state, navigation }: BottomTabBarProps) {
 
 const styles = StyleSheet.create({
   rail: {
-    borderRightWidth: StyleSheet.hairlineWidth,
     justifyContent: 'center',
   },
   column: {

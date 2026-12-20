@@ -1,6 +1,5 @@
 import { StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-
+import { AppIcon } from './app-icon';
 import { MediaRow } from './media-row';
 import { ThumbnailCollage } from './thumbnail-collage';
 import type { PlaylistRow as PlaylistRowType } from '@/db/playlists-repo';
@@ -27,7 +26,7 @@ export function PlaylistRow({
       meta={`${playlist.itemCount} video${playlist.itemCount === 1 ? '' : 's'}`}
       onPress={onPress}
       onLongPress={onLongPress}
-      trailing={<Ionicons name="chevron-forward" size={icon.md} color={colors.onSurfaceVariant ?? colors.onSurface} />}
+      trailing={<AppIcon name="chevron_right" size={icon.md} color={colors.onSurfaceVariant ?? colors.onSurface} />}
     />
   );
 }

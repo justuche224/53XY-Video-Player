@@ -1,12 +1,10 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 
+import { AppIcon, type AppIconName } from './app-icon';
 import { AppText } from './app-text';
 import { PressableScale } from './pressable-scale';
 import { useTheme } from '@/theme/theme-provider';
-
-type IoniconName = keyof typeof Ionicons.glyphMap;
 
 export function ListItem({
   icon,
@@ -15,7 +13,7 @@ export function ListItem({
   trailing,
   onPress,
 }: {
-  icon?: IoniconName;
+  icon?: AppIconName;
   title: string;
   subtitle?: string;
   trailing?: ReactNode;
@@ -30,7 +28,7 @@ export function ListItem({
     >
       {icon ? (
         <View style={[styles.iconWrap, { backgroundColor: colors.surfaceContainerHigh ?? colors.surfaceVariant ?? '#222', borderRadius: radius.pill }]}>
-          <Ionicons name={icon} size={iconSize.md} color={colors.onSurfaceVariant ?? colors.onSurface} />
+          <AppIcon name={icon} size={iconSize.md} color={colors.onSurfaceVariant ?? colors.onSurface} />
         </View>
       ) : null}
       <View style={styles.body}>
@@ -38,7 +36,9 @@ export function ListItem({
         {subtitle ? <AppText variant="meta" color={colors.onSurfaceVariant ?? colors.onSurface}>{subtitle}</AppText> : null}
       </View>
       {trailing !== undefined ? trailing : null}
-      {showChevron ? <Ionicons name="chevron-forward" size={iconSize.md} color={colors.onSurfaceVariant ?? colors.onSurface} /> : null}
+      {showChevron ? (
+        <AppIcon name="chevron_right" size={iconSize.md} color={colors.onSurfaceVariant ?? colors.onSurface} />
+      ) : null}
     </PressableScale>
   );
 }

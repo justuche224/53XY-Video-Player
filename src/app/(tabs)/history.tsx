@@ -1,10 +1,11 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useMemo, useState } from 'react';
-import { Alert, SectionList, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Alert, SectionList, View } from 'react-native';
 
 import { AppBar } from '@/components/app-bar';
+import { AppIcon } from '@/components/app-icon';
+import { AppText } from '@/components/app-text';
 import { HistoryRow } from '@/components/history-row';
 import { IconButton } from '@/components/icon-button';
 import { ConstrainedContent } from '@/components/constrained-container';
@@ -90,7 +91,7 @@ export default function HistoryScreen() {
         <AppBar
           title="History"
           right={
-            <IconButton name="trash-outline" onPress={onClearAll} accessibilityLabel="Clear history" />
+            <IconButton name="delete" onPress={onClearAll} accessibilityLabel="Clear history" />
           }
         />
 
@@ -113,14 +114,12 @@ export default function HistoryScreen() {
           renderSectionHeader={({ section }) => <SectionHeader title={section.title} />}
           stickySectionHeadersEnabled
           ListEmptyComponent={
-            <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.xl * 2 }}>
-              <Ionicons name="time-outline" size={64} color={colors.onSurfaceVariant ?? '#444'} />
-              <Text style={{ color: colors.onSurface, fontSize: 18, fontWeight: '600', marginTop: spacing.md }}>
-                No watch history yet
-              </Text>
-              <Text style={{ color: colors.onSurfaceVariant ?? '#888', marginTop: 8 }}>
+            <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.xl * 2, gap: spacing.sm }}>
+              <AppIcon name="history" size={64} color={colors.onSurfaceVariant ?? '#444'} />
+              <AppText variant="headline">No watch history yet</AppText>
+              <AppText variant="body" color={colors.onSurfaceVariant ?? '#888'}>
                 Videos you play will show up here.
-              </Text>
+              </AppText>
             </View>
           }
           contentContainerStyle={{ paddingBottom: spacing.xl + tabBarClearance }}

@@ -41,8 +41,6 @@ export function ContextualAppBar({
             paddingTop: insets.top + spacing.sm,
             paddingHorizontal: spacing.sm,
             backgroundColor: colors.surfaceContainerHigh ?? colors.surfaceVariant,
-            borderBottomWidth: StyleSheet.hairlineWidth,
-            borderBottomColor: colors.outlineVariant ?? 'transparent',
           },
         ]}>
         <View style={[styles.row, { gap: spacing.xs, minHeight: 48, paddingBottom: spacing.sm }]}>
@@ -55,13 +53,13 @@ export function ContextualAppBar({
             {selectedCount}
           </AppText>
           {onPlay ? (
-            <IconButton name="play-outline" onPress={onPlay} accessibilityLabel="Play selected" />
+            <IconButton name="play_arrow" onPress={onPlay} accessibilityLabel="Play selected" />
           ) : null}
-          <IconButton name="share-outline" onPress={onShare} accessibilityLabel="Share selected" />
-          <IconButton name="trash-outline" onPress={onDelete} accessibilityLabel="Delete selected" />
+          <IconButton name="share" onPress={onShare} accessibilityLabel="Share selected" />
+          <IconButton name="delete" onPress={onDelete} accessibilityLabel="Delete selected" />
           {overflowActions.length > 0 ? (
             <IconButton
-              name="ellipsis-vertical"
+              name="more_vert"
               onPress={() => setOverflowOpen(true)}
               accessibilityLabel="More actions"
             />

@@ -4,7 +4,6 @@
 // Rises in once and rests; no phone frame — the real one is a tap away.
 import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -14,14 +13,14 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { AppIcon, type AppIconName } from '@/components/app-icon';
 import { FONTS } from '@/theme/typography';
 import { useTheme } from '@/theme/theme-provider';
 
 const EASE = Easing.bezier(0.23, 1, 0.32, 1);
 
-type IoniconName = keyof typeof Ionicons.glyphMap;
 /** The three things the tour just showed, as a quiet strip under the mark. */
-const GLYPHS: IoniconName[] = ['albums-outline', 'play-circle-outline', 'bookmark-outline'];
+const GLYPHS: AppIconName[] = ['video_library', 'play_circle', 'bookmark'];
 
 export function MockupDone() {
   const { colors, spacing, icon } = useTheme();
@@ -60,7 +59,7 @@ export function MockupDone() {
 
       <Animated.View style={[{ flexDirection: 'row', gap: spacing.xl }, glyphs]}>
         {GLYPHS.map((name) => (
-          <Ionicons key={name} name={name} size={icon.lg} color={base} />
+          <AppIcon key={name} name={name} size={icon.lg} color={base} />
         ))}
       </Animated.View>
     </View>

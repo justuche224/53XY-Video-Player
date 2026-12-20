@@ -91,7 +91,7 @@ export function AddToPlaylistSheet({
               styles.sheet,
               adaptiveSheetStyle(widthClass !== 'compact'),
               {
-                backgroundColor: colors.surface ?? '#1b1b1b',
+                backgroundColor: colors.surfaceContainerLow ?? colors.surface ?? '#1b1b1b',
                 borderTopLeftRadius: radius.xl,
                 borderTopRightRadius: radius.xl,
                 padding: spacing.lg,
@@ -156,7 +156,7 @@ export function AddToPlaylistSheet({
                       </AppText>
                     </View>
                     <IconButton
-                      name="add-circle-outline"
+                      name="add_circle"
                       accessibilityLabel={`Add to ${item.name}`}
                       onPress={() => handleSelect(item.id)}
                     />

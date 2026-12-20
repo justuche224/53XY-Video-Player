@@ -5,10 +5,9 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, BackHandler, Pressable, RefreshControl, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
-import { useSharedValue, withTiming } from 'react-native-reanimated';
+import { useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
-
+import { AppIcon } from '@/components/app-icon';
 import { AppText } from '@/components/app-text';
 import { GroupCard } from '@/components/group-card';
 import { GroupRow } from '@/components/group-row';
@@ -48,6 +47,7 @@ import { setVideosPlayedState } from '@/db/progress-repo';
 import { useLibraryData } from '@/library/library-provider';
 import type { Group, LibraryVideo } from '@/library/types';
 import { headerSolidThreshold, heroHeight } from '@/theme/layout';
+import { MOTION } from '@/theme/motion';
 import { useTheme } from '@/theme/theme-provider';
 
 type Mode = 'name' | 'folder';
@@ -259,7 +259,7 @@ export default function LibraryScreen() {
       const next = e.nativeEvent.contentOffset.y > threshold;
       if (next === solidRef.current) return;
       solidRef.current = next;
-      headerProgress.value = withTiming(next ? 1 : 0, { duration: 180 });
+      headerProgress.value = withSpring(next ? 1 : 0, MOTION.defaultEffects);
       setHeaderSolid(next);
     },
     [hero, headerProgress],
@@ -460,7 +460,7 @@ export default function LibraryScreen() {
       {showHint ? (
         <View style={{ marginHorizontal: gutter, marginTop: spacing.md }}>
           <HintChip
-            icon="hand-left-outline"
+            icon="touch_app"
             text="Long-press any video to select, share, or move it to another group."
             onDismiss={homeCoach.dismiss}
           />
@@ -592,8 +592,8 @@ export default function LibraryScreen() {
         ListEmptyComponent={
           heroVideo ? (
             <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.xl * 2, gap: spacing.sm }}>
-              <Ionicons
-                name={refreshing ? 'sync-outline' : 'folder-open-outline'}
+              <AppIcon
+                name={refreshing ? 'sync' : 'folder_open'}
                 size={56}
                 color={colors.surfaceVariant ?? '#444'}
               />
@@ -647,26 +647,26 @@ export default function LibraryScreen() {
             ...(selectedVideoIds.length === 1
               ? ([
                   {
-                    icon: 'information-circle-outline',
+                    icon: 'info',
                     label: 'View info',
                     onPress: () => setInfoVideoId(selectedVideoIds[0]),
                   },
                 ] satisfies OverflowAction[])
               : []),
             {
-              icon: watchToggle.markPlayed ? 'checkmark-done-circle-outline' : 'ellipse-outline',
+              icon: watchToggle.markPlayed ? 'done_all' : 'radio_button_unchecked',
               label: watchToggle.label,
               onPress: handleToggleWatched,
             },
             {
-              icon: 'list-outline',
+              icon: 'playlist_add',
               label: 'Add to playlist',
               onPress: () => {
                 if (selectedVideoIds.length > 0) setPlaylistVideoIds(selectedVideoIds);
               },
             },
             {
-              icon: 'folder-open-outline',
+              icon: 'folder_open',
               label: 'Move to group',
               onPress: () => {
                 if (selectedVideoIds.length > 0) setUngroupVideoIds(selectedVideoIds);

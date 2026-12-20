@@ -6,9 +6,9 @@
 // facsimile is the app, not an impression of it.
 import { Image } from 'expo-image';
 import { StyleSheet, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
+import { AppIcon, type AppIconName } from '@/components/app-icon';
 import { AppText } from '@/components/app-text';
 import { Gradient } from '@/components/gradient';
 import { STILLS, type StillKey } from '@/components/onboarding/stills';
@@ -16,7 +16,6 @@ import { ON_ARTWORK } from '@/theme/resolve-theme';
 import { useTheme } from '@/theme/theme-provider';
 
 const CLEAR = 'rgba(0,0,0,0)';
-type IoniconName = keyof typeof Ionicons.glyphMap;
 
 /** `artwork` = white on the hero scrim; `surface` = the pinned solid header. */
 export type FauxTone = 'artwork' | 'surface';
@@ -30,9 +29,9 @@ export function FauxStatusBar({ tone }: { tone: FauxTone }) {
         10:24
       </AppText>
       <View style={[styles.row, { gap: 4 }]}>
-        <Ionicons name="wifi" size={12} color={fg} />
-        <Ionicons name="cellular" size={12} color={fg} />
-        <Ionicons name="battery-full" size={14} color={fg} />
+        <AppIcon name="wifi" size={12} color={fg} />
+        <AppIcon name="signal_cellular_alt" size={12} color={fg} />
+        <AppIcon name="battery_full" size={14} color={fg} />
       </View>
     </View>
   );
@@ -50,7 +49,7 @@ export function FauxHomeHeader({ tone }: { tone: FauxTone }) {
     : (colors.primary ?? colors.onSurface);
   const chip = onArtwork ? ON_ARTWORK.chip : (colors.surfaceContainerHigh ?? colors.surfaceVariant);
   const chipFg = onArtwork ? ON_ARTWORK.primary : (colors.onSurfaceVariant ?? colors.onSurface);
-  const ACTIONS: IoniconName[] = ['search', 'swap-vertical', 'list-outline'];
+  const ACTIONS: AppIconName[] = ['search', 'swap_vert', 'view_list'];
 
   return (
     <View style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.sm }}>
@@ -76,7 +75,7 @@ export function FauxHomeHeader({ tone }: { tone: FauxTone }) {
               justifyContent: 'center',
             }}
           >
-            <Ionicons name={name} size={icon.md} color={chipFg} />
+            <AppIcon name={name} size={icon.md} color={chipFg} />
           </View>
         ))}
       </View>
@@ -178,13 +177,13 @@ export function FauxHero({
         ) : null}
         <View style={[styles.row, { gap: spacing.sm, marginTop: spacing.md }]}>
           <View style={[styles.pill, { borderRadius: radius.pill, backgroundColor: colors.primary }]}>
-            <Ionicons name="play" size={18} color={colors.onPrimary ?? '#fff'} />
+            <AppIcon name="play_arrow" size={18} color={colors.onPrimary ?? '#fff'} weight="bold" />
             <AppText variant="label" color={colors.onPrimary ?? '#fff'}>
               Continue
             </AppText>
           </View>
           <View style={[styles.pill, { borderRadius: radius.pill, backgroundColor: ON_ARTWORK.tonal }]}>
-            <Ionicons name="albums-outline" size={18} color={ON_ARTWORK.primary} />
+            <AppIcon name="video_library" size={18} color={ON_ARTWORK.primary} />
             <AppText variant="label" color={ON_ARTWORK.primary}>
               Episodes
             </AppText>
@@ -207,7 +206,7 @@ export interface FauxCardData {
 
 /** One grid card — `MediaCard` with a still where the thumbnail would be. */
 export function FauxCard({ card }: { card: FauxCardData }) {
-  const { colors, spacing, radius, elevation, shadow } = useTheme();
+  const { colors, spacing, radius, elevation, shadow, isDark } = useTheme();
   return (
     <View
       style={{
@@ -217,9 +216,7 @@ export function FauxCard({ card }: { card: FauxCardData }) {
         borderRadius: radius.lg,
         borderCurve: 'continuous',
         backgroundColor: elevation(2),
-        borderWidth: StyleSheet.hairlineWidth,
-        borderColor: colors.outlineVariant ?? 'transparent',
-        boxShadow: shadow(1),
+        boxShadow: isDark ? 'none' : shadow(1),
       }}
     >
       <View

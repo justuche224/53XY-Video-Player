@@ -124,12 +124,12 @@ export function HomeHero({
           ]}>
           <PillButton
             label={kind === 'continue' ? 'Continue' : 'Play'}
-            icon="play"
+            icon="play_arrow"
             onPress={onPlay}
             tone="filled"
           />
           {onOpenGroup ? (
-            <PillButton label="Episodes" icon="albums-outline" onPress={onOpenGroup} tone="artwork" />
+            <PillButton label="Episodes" icon="video_library" onPress={onOpenGroup} tone="artwork" />
           ) : null}
         </View>
       </View>

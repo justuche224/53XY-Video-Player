@@ -32,7 +32,7 @@ export function AboutSettingsContent({ embedded = false }: { embedded?: boolean 
       </View>
       <View style={{ paddingTop: spacing.xl }}>
         <ListItem
-          icon="sparkles-outline"
+          icon="auto_awesome"
           title="Show the tour again"
           subtitle="Replay the intro and the in-app tips"
           onPress={replay}

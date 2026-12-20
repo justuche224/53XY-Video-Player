@@ -5,8 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, BackHandler, Pressable, StyleSheet, View } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
-
+import { AppIcon } from '@/components/app-icon';
 import { AppText } from '@/components/app-text';
 import { ContextualAppBar, type OverflowAction } from '@/components/contextual-app-bar';
 import { EpisodeRow } from '@/components/episode-row';
@@ -231,8 +230,8 @@ export default function GroupDetailScreen() {
               onPress={() => toggleSeason(row)}
               style={[styles.seasonDisclosure, { gap: spacing.sm }]}
             >
-              <Ionicons
-                name={row.collapsed ? 'chevron-forward' : 'chevron-down'}
+              <AppIcon
+                name={row.collapsed ? 'chevron_right' : 'keyboard_arrow_down'}
                 size={18}
                 color={colors.onSurfaceVariant}
               />
@@ -244,7 +243,8 @@ export default function GroupDetailScreen() {
               </View>
             </Pressable>
             <IconButton
-              name={row.allWatched ? 'checkmark-done-circle' : 'checkmark-done-circle-outline'}
+              name={row.allWatched ? 'done_all' : 'check_circle'}
+              active={row.allWatched}
               accessibilityLabel={`Mark ${row.label} ${row.allWatched ? 'unwatched' : 'watched'}`}
               disabled={updatingWatchState}
               onPress={() => void updateWatchState(row.items.map((video) => video.id), !row.allWatched)}
@@ -309,7 +309,7 @@ export default function GroupDetailScreen() {
       ListEmptyComponent={
         loading ? null : (
           <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.xl * 2, gap: spacing.sm }}>
-            <Ionicons name="film-outline" size={56} color={colors.surfaceVariant ?? '#444'} />
+            <AppIcon name="movie" size={56} color={colors.surfaceVariant ?? '#444'} />
             <AppText variant="headline">No videos in this group</AppText>
           </View>
         )
@@ -343,13 +343,12 @@ export default function GroupDetailScreen() {
       {selectedIds.size === 0 ? (
         <>
           <View style={[styles.floatingControl, { top: insets.top + spacing.sm, left: spacing.lg }]}>
-            <IconButton name="arrow-back" tone="artwork" onPress={() => router.back()} accessibilityLabel="Go back" />
+            <IconButton name="arrow_back" tone="artwork" onPress={() => router.back()} accessibilityLabel="Go back" />
           </View>
           {show && (
             <View style={[styles.floatingControl, { top: insets.top + spacing.sm, right: spacing.lg }]}>
               <IconButton
-                family="material"
-                name="live-tv"
+                name="live_tv"
                 tone="artwork"
                 onPress={() => setShowSheetVisible(true)}
                 accessibilityLabel="Show settings"
@@ -378,14 +377,14 @@ export default function GroupDetailScreen() {
             ...(selectedIds.size === 1
               ? ([
                   {
-                    icon: 'information-circle-outline',
+                    icon: 'info',
                     label: 'View info',
                     onPress: () => setInfoVideoId(Array.from(selectedIds)[0]),
                   },
                 ] satisfies OverflowAction[])
               : []),
             {
-              icon: watchToggle.markPlayed ? 'checkmark-done-circle-outline' : 'ellipse-outline',
+              icon: watchToggle.markPlayed ? 'done_all' : 'radio_button_unchecked',
               label: watchToggle.label,
               onPress: async () => {
                 if (await updateWatchState(Array.from(selectedIds), watchToggle.markPlayed)) {
@@ -394,14 +393,14 @@ export default function GroupDetailScreen() {
               },
             },
             {
-              icon: 'list-outline',
+              icon: 'playlist_add',
               label: 'Add to playlist',
               onPress: () => {
                 if (selectedIds.size > 0) setPlaylistVideoIds(Array.from(selectedIds));
               },
             },
             {
-              icon: 'folder-open-outline',
+              icon: 'folder_open',
               label: 'Move to group',
               onPress: () => {
                 if (selectedIds.size > 0) setUngroupVideoIds(Array.from(selectedIds));

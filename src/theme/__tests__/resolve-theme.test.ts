@@ -1,22 +1,37 @@
 import {
-  resolveTheme,
-  SPACING,
-  RADIUS,
-  type Material3Theme,
+  applyOledOverrides,
   elevationColor,
   ICON,
+  isThemeMode,
+  normalizeMaterialColor,
+  normalizeMaterialScheme,
+  OLED_SURFACE_OVERRIDES,
+  RADIUS,
+  resolveColorScheme,
+  resolveTheme,
   shadowFor,
+  SPACING,
+  type Material3Theme,
 } from '../resolve-theme';
 
 const fake: Material3Theme = {
-  light: { primary: '#ffffff', background: '#ffffff', onSurface: '#000000' },
-  dark: { primary: '#000000', background: '#000000', onSurface: '#ffffff' },
+  light: { primary: '#5e4fa6', background: '#ffffff', surface: '#ffffff', onSurface: '#000000' },
+  dark: {
+    primary: '#cfbcff',
+    background: '#141218',
+    surface: '#141218',
+    surfaceContainerLow: '#1d1b20',
+    surfaceContainer: '#211f26',
+    surfaceContainerHigh: '#2b2930',
+    onSurface: '#e6e0e9',
+  },
 };
 
 describe('resolveTheme', () => {
   it('selects the dark palette when scheme is dark', () => {
     const t = resolveTheme(fake, 'dark');
     expect(t.isDark).toBe(true);
+    expect(t.isOled).toBe(false);
     expect(t.colors).toBe(fake.dark);
   });
 
@@ -30,6 +45,63 @@ describe('resolveTheme', () => {
     const t = resolveTheme(fake, 'light');
     expect(t.spacing).toBe(SPACING);
     expect(t.radius).toBe(RADIUS);
+  });
+
+  it('applies true-black OLED overrides in dark mode while keeping accents intact', () => {
+    const t = resolveTheme(fake, 'dark', { oled: true });
+    expect(t.isDark).toBe(true);
+    expect(t.isOled).toBe(true);
+    expect(t.colors.background).toBe('#000000');
+    expect(t.colors.surface).toBe('#000000');
+    expect(t.colors.surfaceContainerLowest).toBe('#000000');
+    expect(t.colors.surfaceContainerLow).toBe(OLED_SURFACE_OVERRIDES.surfaceContainerLow);
+    expect(t.colors.surfaceContainer).toBe(OLED_SURFACE_OVERRIDES.surfaceContainer);
+    expect(t.colors.surfaceContainerHigh).toBe(OLED_SURFACE_OVERRIDES.surfaceContainerHigh);
+    expect(t.colors.primary).toBe('#cfbcff');
+    expect(t.colors.onSurface).toBe('#e6e0e9');
+    expect(t.shadow(1)).toBe('none');
+  });
+
+  it('ignores OLED overrides in light mode', () => {
+    const t = resolveTheme(fake, 'light', { oled: true });
+    expect(t.isDark).toBe(false);
+    expect(t.isOled).toBe(false);
+    expect(t.colors).toBe(fake.light);
+    expect(t.shadow(1)).not.toBe('none');
+  });
+});
+
+describe('theme mode & color normalization helpers', () => {
+  it('validates ThemeMode values', () => {
+    expect(isThemeMode('system')).toBe(true);
+    expect(isThemeMode('light')).toBe(true);
+    expect(isThemeMode('dark')).toBe(true);
+    expect(isThemeMode('oled')).toBe(false);
+    expect(isThemeMode(null)).toBe(false);
+  });
+
+  it('resolves explicit and system color schemes', () => {
+    expect(resolveColorScheme('light', 'dark')).toBe('light');
+    expect(resolveColorScheme('dark', 'light')).toBe('dark');
+    expect(resolveColorScheme('system', 'dark')).toBe('dark');
+    expect(resolveColorScheme('system', 'light')).toBe('light');
+    expect(resolveColorScheme('system', null)).toBe('light');
+  });
+
+  it('strips opaque FF alpha from 8-digit Compose hex colors while preserving translucent ones', () => {
+    expect(normalizeMaterialColor('#141218FF')).toBe('#141218');
+    expect(normalizeMaterialColor('#cfbcffff')).toBe('#cfbcff');
+    expect(normalizeMaterialColor('#14121880')).toBe('#14121880');
+    expect(normalizeMaterialColor('#141218')).toBe('#141218');
+    expect(normalizeMaterialScheme({ background: '#141218FF', scrim: '#00000080' })).toEqual({
+      background: '#141218',
+      scrim: '#00000080',
+    });
+  });
+
+  it('returns original object when OLED overrides are inactive', () => {
+    expect(applyOledOverrides(fake.dark, true, false)).toBe(fake.dark);
+    expect(applyOledOverrides(fake.light, false, true)).toBe(fake.light);
   });
 });
 
@@ -86,9 +158,11 @@ describe('RADIUS — Material 3 Expressive shape scale', () => {
 });
 
 describe('shadowFor', () => {
-  it('draws nothing at level 0', () => {
+  it('draws nothing at level 0 or in OLED dark mode', () => {
     expect(shadowFor(false, 0)).toBe('none');
     expect(shadowFor(true, 0)).toBe('none');
+    expect(shadowFor(true, 1, true)).toBe('none');
+    expect(shadowFor(true, 3, true)).toBe('none');
   });
 
   it('grows blur and spread with the elevation level', () => {

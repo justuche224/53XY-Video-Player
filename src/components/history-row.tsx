@@ -3,8 +3,7 @@ import { Pressable, StyleSheet } from 'react-native';
 import ReanimatedSwipeable, {
   type SwipeableMethods,
 } from 'react-native-gesture-handler/ReanimatedSwipeable';
-import { Ionicons } from '@expo/vector-icons';
-
+import { AppIcon } from './app-icon';
 import { MediaRow } from './media-row';
 import { VideoThumbnail } from './video-thumbnail';
 import type { LibraryVideo } from '@/library/types';
@@ -41,7 +40,7 @@ export const HistoryRow = memo(function HistoryRow({
             onRemove();
           }}
           style={[styles.remove, { backgroundColor: colors.error ?? '#B00020' }]}>
-          <Ionicons name="trash-outline" size={icon.md} color={colors.onError ?? '#fff'} />
+          <AppIcon name="delete" size={icon.md} color={colors.onError ?? '#fff'} />
         </Pressable>
       )}
     >

@@ -5,7 +5,6 @@
 import { Image } from 'expo-image';
 import { useEffect, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Ionicons, MaterialIcons } from '@expo/vector-icons';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -16,6 +15,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 
+import { AppIcon, type AppIconName } from '@/components/app-icon';
 import { AppText } from '@/components/app-text';
 import { Gradient } from '@/components/gradient';
 import { WideScreen } from '@/components/onboarding/device-frame';
@@ -25,7 +25,6 @@ import { useTheme } from '@/theme/theme-provider';
 
 // `bezierFn`, not `bezier`: this curve is applied by hand inside a worklet.
 const EASE = Easing.bezierFn(0.23, 1, 0.32, 1);
-type IoniconName = keyof typeof Ionicons.glyphMap;
 
 export function MockupGestures() {
   const { spacing, radius } = useTheme();
@@ -54,17 +53,17 @@ export function MockupGestures() {
 
       {/* Player chrome, as the real top bar / centre controls / bottom bar draw it. */}
       <View style={[styles.row, { position: 'absolute', top: 10, left: 12, right: 12, gap: spacing.sm }]}>
-        <MaterialIcons name="arrow-back" size={20} color="#fff" />
+        <AppIcon name="arrow_back" size={20} color="#fff" />
         <AppText variant="label" color={ON_ARTWORK.primary} numberOfLines={1} style={{ flex: 1 }}>
           Show · S01E02
         </AppText>
-        <Ionicons name="bookmark-outline" size={18} color="#fff" />
+        <AppIcon name="bookmark" size={18} color="#fff" />
       </View>
       {/* Only the pause chip from the centre controls: the skip glyphs would sit
           exactly where the double-tap zone needs to be drawn. */}
       <View style={styles.center}>
         <View style={[styles.chip, { width: 48, height: 48, borderRadius: radius.pill }]}>
-          <MaterialIcons name="pause" size={30} color="#fff" />
+          <AppIcon name="pause" size={30} color="#fff" weight="bold" />
         </View>
       </View>
       <View style={[styles.row, { position: 'absolute', bottom: 10, left: 12, right: 12, gap: spacing.sm }]}>
@@ -77,24 +76,24 @@ export function MockupGestures() {
         <AppText variant="meta" color={ON_ARTWORK.secondary}>
           42:30
         </AppText>
-        <MaterialIcons name="fit-screen" size={18} color="#fff" />
+        <AppIcon name="fit_screen" size={18} color="#fff" />
       </View>
 
       {/* The four gestures, each where it happens. */}
-      <Callout clock={clock} from={0} style={{ left: 22, top: '22%', bottom: '20%' }} label="Brightness" icon="sunny-outline">
+      <Callout clock={clock} from={0} style={{ left: 22, top: '22%', bottom: '20%' }} label="Brightness" icon="brightness_6">
         <Rail percent={0.7} />
       </Callout>
-      <Callout clock={clock} from={0.25} style={{ right: 22, top: '22%', bottom: '20%' }} label="Volume" icon="volume-high-outline">
+      <Callout clock={clock} from={0.25} style={{ right: 22, top: '22%', bottom: '20%' }} label="Volume" icon="volume_up">
         <Rail percent={0.45} />
       </Callout>
-      <Callout clock={clock} from={0.5} style={{ right: '16%', top: '18%' }} label="Double-tap" icon="play-forward" direction="column-reverse">
+      <Callout clock={clock} from={0.5} style={{ right: '16%', top: '18%' }} label="Double-tap" icon="skip_next" direction="column-reverse">
         <View style={[styles.ripple, { borderRadius: radius.pill }]}>
           <AppText variant="episode" color={ON_ARTWORK.primary}>
             +10s
           </AppText>
         </View>
       </Callout>
-      <Callout clock={clock} from={0.75} style={{ left: '25%', top: 34 }} label="Hold" icon="hand-left-outline" direction="row">
+      <Callout clock={clock} from={0.75} style={{ left: '25%', top: 34 }} label="Hold" icon="touch_app" direction="row">
         <View style={[styles.chip, { paddingHorizontal: 12, paddingVertical: 4, borderRadius: radius.pill }]}>
           <AppText variant="label" color={ON_ARTWORK.primary}>
             2×
@@ -120,7 +119,7 @@ function Callout({
   from: number;
   style: object;
   label: string;
-  icon: IoniconName;
+  icon: AppIconName;
   /** Where the label goes relative to the zone: below (default), above, or beside. */
   direction?: 'column' | 'column-reverse' | 'row';
   children: ReactNode;
@@ -135,7 +134,7 @@ function Callout({
     <Animated.View style={[styles.callout, { flexDirection: direction }, style, reveal]} pointerEvents="none">
       {children}
       <View style={[styles.row, styles.chip, { gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill }]}>
-        <Ionicons name={icon} size={12} color="#fff" />
+        <AppIcon name={icon} size={12} color="#fff" />
         <AppText variant="meta" color={ON_ARTWORK.primary} style={{ lineHeight: 14 }}>
           {label}
         </AppText>

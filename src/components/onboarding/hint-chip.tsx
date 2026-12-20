@@ -1,18 +1,16 @@
-import { Ionicons } from '@expo/vector-icons';
 import Animated, { FadeIn, FadeOut, useReducedMotion } from 'react-native-reanimated';
 
+import { AppIcon, type AppIconName } from '@/components/app-icon';
 import { AppText } from '@/components/app-text';
 import { PressableScale } from '@/components/pressable-scale';
 import { useTheme } from '@/theme/theme-provider';
-
-type IoniconName = keyof typeof Ionicons.glyphMap;
 
 export function HintChip({
   icon,
   text,
   onDismiss,
 }: {
-  icon: IoniconName;
+  icon: AppIconName;
   text: string;
   onDismiss: () => void;
 }) {
@@ -33,7 +31,7 @@ export function HintChip({
         marginBottom: spacing.md,
       }}
     >
-      <Ionicons
+      <AppIcon
         name={icon}
         size={iconSize.md}
         color={colors.onSecondaryContainer ?? colors.onSurface}
@@ -47,7 +45,7 @@ export function HintChip({
         accessibilityLabel="Dismiss tip"
         hitSlop={12}
       >
-        <Ionicons
+        <AppIcon
           name="close"
           size={iconSize.md}
           color={colors.onSecondaryContainer ?? colors.onSurface}

@@ -1,14 +1,15 @@
-import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { AppBar } from '@/components/app-bar';
+import { AppIcon, type AppIconName } from '@/components/app-icon';
 import { AppText } from '@/components/app-text';
 import { ConstrainedContent } from '@/components/constrained-container';
 import { ListItem } from '@/components/list-item';
 import { Screen } from '@/components/screen';
 import { AboutSettingsContent } from '@/components/settings/about-settings-content';
+import { AppearanceSettingsContent } from '@/components/settings/appearance-settings-content';
 import { HiddenFoldersContent } from '@/components/settings/hidden-folders-content';
 import { LibraryFiltersContent } from '@/components/settings/library-filters-content';
 import { PlayerSettingsContent } from '@/components/settings/player-settings-content';
@@ -17,39 +18,46 @@ import { useTabBarClearance } from '@/components/tab-bar';
 import { useTheme } from '@/theme/theme-provider';
 import { useLayout } from '@/theme/use-layout';
 
-type SettingsSection = 'player' | 'library-filters' | 'hidden-folders' | 'about';
+type SettingsSection = 'appearance' | 'player' | 'library-filters' | 'hidden-folders' | 'about';
 
 const SECTIONS: {
   key: SettingsSection;
-  icon: keyof typeof Ionicons.glyphMap;
+  icon: AppIconName;
   title: string;
   subtitle: string;
   route: string;
 }[] = [
   {
+    key: 'appearance',
+    icon: 'palette',
+    title: 'Appearance',
+    subtitle: 'Theme, true-black OLED dark mode',
+    route: '/settings/appearance',
+  },
+  {
     key: 'player',
-    icon: 'play-circle-outline',
+    icon: 'play_circle',
     title: 'Player',
     subtitle: 'Background play, Picture in Picture',
     route: '/settings/player',
   },
   {
     key: 'library-filters',
-    icon: 'funnel-outline',
+    icon: 'filter_list',
     title: 'Library filters',
     subtitle: 'Hide videos by length or name',
     route: '/settings/library-filters',
   },
   {
     key: 'hidden-folders',
-    icon: 'folder-outline',
+    icon: 'folder',
     title: 'Hidden folders',
     subtitle: 'Choose which folders appear',
     route: '/settings/hidden-folders',
   },
   {
     key: 'about',
-    icon: 'information-circle-outline',
+    icon: 'info',
     title: 'About',
     subtitle: 'Version & info',
     route: '/settings/about',
@@ -58,6 +66,8 @@ const SECTIONS: {
 
 function renderSectionContent(section: SettingsSection) {
   switch (section) {
+    case 'appearance':
+      return <AppearanceSettingsContent />;
     case 'player':
       return <PlayerSettingsContent />;
     case 'library-filters':
@@ -74,7 +84,7 @@ export default function SettingsScreen() {
   const { colors, spacing, radius } = useTheme();
   const { twoPaneSettings, horizontalPadding } = useLayout();
   const tabBarClearance = useTabBarClearance();
-  const [activeSection, setActiveSection] = useState<SettingsSection>('player');
+  const [activeSection, setActiveSection] = useState<SettingsSection>('appearance');
 
   if (twoPaneSettings) {
     const activeMeta = SECTIONS.find((s) => s.key === activeSection) ?? SECTIONS[0];
@@ -87,7 +97,7 @@ export default function SettingsScreen() {
               {
                 paddingHorizontal: spacing.lg,
                 paddingTop: spacing.lg,
-                borderRightColor: colors.outlineVariant ?? colors.outline ?? 'rgba(255,255,255,0.08)',
+                backgroundColor: colors.surfaceContainerLowest ?? colors.background,
               },
             ]}
           >
@@ -104,7 +114,7 @@ export default function SettingsScreen() {
                     style={[
                       styles.categoryItem,
                       {
-                        borderRadius: radius.lg,
+                        borderRadius: radius.pill,
                         paddingHorizontal: spacing.md,
                         paddingVertical: spacing.md,
                         gap: spacing.md,
@@ -114,9 +124,10 @@ export default function SettingsScreen() {
                       },
                     ]}
                   >
-                    <Ionicons
+                    <AppIcon
                       name={s.icon}
                       size={22}
+                      weight={selected ? 'bold' : 'regular'}
                       color={
                         selected
                           ? (colors.onSecondaryContainer ?? colors.onPrimaryContainer ?? colors.primary)
@@ -173,12 +184,13 @@ export default function SettingsScreen() {
           overScrollMode="always"
         >
           <SettingsGroup>
-            <ListItem icon="play-circle-outline" title="Player" subtitle="Background play, Picture in Picture" onPress={() => router.push('/settings/player' as any)} />
-            <ListItem icon="funnel-outline" title="Library filters" subtitle="Hide videos by length or name" onPress={() => router.push('/settings/library-filters' as any)} />
-            <ListItem icon="folder-outline" title="Hidden folders" subtitle="Choose which folders appear" onPress={() => router.push('/settings/hidden-folders' as any)} />
+            <ListItem icon="palette" title="Appearance" subtitle="Theme, true-black OLED dark mode" onPress={() => router.push('/settings/appearance' as any)} />
+            <ListItem icon="play_circle" title="Player" subtitle="Background play, Picture in Picture" onPress={() => router.push('/settings/player' as any)} />
+            <ListItem icon="filter_list" title="Library filters" subtitle="Hide videos by length or name" onPress={() => router.push('/settings/library-filters' as any)} />
+            <ListItem icon="folder" title="Hidden folders" subtitle="Choose which folders appear" onPress={() => router.push('/settings/hidden-folders' as any)} />
           </SettingsGroup>
           <SettingsGroup>
-            <ListItem icon="information-circle-outline" title="About" subtitle="Version & info" onPress={() => router.push('/settings/about' as any)} />
+            <ListItem icon="info" title="About" subtitle="Version & info" onPress={() => router.push('/settings/about' as any)} />
           </SettingsGroup>
         </ScrollView>
       </ConstrainedContent>
@@ -193,7 +205,6 @@ const styles = StyleSheet.create({
   },
   masterPane: {
     width: 280,
-    borderRightWidth: StyleSheet.hairlineWidth,
   },
   detailPane: {
     flex: 1,

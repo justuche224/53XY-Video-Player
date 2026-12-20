@@ -7,6 +7,7 @@ import { useFonts, SpaceGrotesk_600SemiBold, SpaceGrotesk_700Bold } from '@expo-
 import * as SplashScreen from 'expo-splash-screen';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { MATERIAL_SYMBOL_FONTS } from '@/components/app-icon';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { runMigrations } from '@/db/migrate';
 import { MIGRATIONS } from '@/db/schema';
@@ -200,6 +201,7 @@ function RootShell() {
         <Stack.Screen name="playlist" />
         <Stack.Screen name="moment" />
         <Stack.Screen name="add-to-playlist" />
+        <Stack.Screen name="settings/appearance" />
         <Stack.Screen name="settings/player" />
         <Stack.Screen name="settings/library-filters" />
         <Stack.Screen name="settings/hidden-folders" />
@@ -216,7 +218,11 @@ export default function RootLayout() {
   // so a font failure left it false forever and RootLayout returned `null`
   // forever — a permanently blank app behind a splash that never hides.
   // Degrading to system fonts on failure is strictly better than a brick.
-  const [fontsLoaded, fontsError] = useFonts({ SpaceGrotesk_600SemiBold, SpaceGrotesk_700Bold });
+  const [fontsLoaded, fontsError] = useFonts({
+    SpaceGrotesk_600SemiBold,
+    SpaceGrotesk_700Bold,
+    ...MATERIAL_SYMBOL_FONTS,
+  });
   useSplashWatchdog();
 
   if (!fontsLoaded && !fontsError) return null;

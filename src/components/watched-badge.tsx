@@ -1,20 +1,17 @@
 import { StyleSheet, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 
-import { ON_ARTWORK } from '@/theme/resolve-theme';
+import { AppIcon } from './app-icon';
+import { ON_ARTWORK, RADIUS } from '@/theme/resolve-theme';
 
 /**
- * "You've seen this" mark, pinned top-right of a thumbnail.
- *
- * Top-right is the only free corner: the duration badge owns bottom-right, the
- * resume bar owns the bottom edge, and the selection check sits dead centre
- * under its own scrim. Same 62%-black chip treatment as DurationBadge so the
- * two read as one family over any artwork.
+ * Corner check drawn on top of a video or group thumbnail once everything inside
+ * has been watched. Styled like `DurationBadge` (same dark artwork chip, same
+ * corner inset) so the two read as one overlay vocabulary.
  */
 export function WatchedBadge() {
   return (
-    <View style={styles.badge}>
-      <Ionicons name="checkmark-circle" size={16} color={ON_ARTWORK.primary} />
+    <View style={styles.badge} accessibilityLabel="Watched">
+      <AppIcon name="check_circle" size={16} color={ON_ARTWORK.primary} weight="bold" />
     </View>
   );
 }
@@ -23,9 +20,12 @@ const styles = StyleSheet.create({
   badge: {
     position: 'absolute',
     top: 6,
-    right: 6,
-    borderRadius: 999,
-    backgroundColor: 'rgba(0, 0, 0, 0.62)',
-    padding: 2,
+    left: 6,
+    width: 24,
+    height: 24,
+    borderRadius: RADIUS.pill,
+    backgroundColor: ON_ARTWORK.chip,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

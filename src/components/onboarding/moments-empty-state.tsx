@@ -1,16 +1,14 @@
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 
+import { AppIcon, type AppIconName } from '@/components/app-icon';
 import { AppText } from '@/components/app-text';
 import { useTheme } from '@/theme/theme-provider';
 
-type IoniconName = keyof typeof Ionicons.glyphMap;
-
-const STEPS: { icon: IoniconName; text: string }[] = [
-  { icon: 'play-circle-outline', text: 'Play anything and pause on a scene worth keeping.' },
-  { icon: 'bookmark-outline', text: 'Tap the bookmark in the player’s top bar.' },
-  { icon: 'create-outline', text: 'The note fills itself from the subtitle on screen — edit it or leave it.' },
+const STEPS: { icon: AppIconName; text: string }[] = [
+  { icon: 'play_circle', text: 'Play anything and pause on a scene worth keeping.' },
+  { icon: 'bookmark', text: 'Tap the bookmark in the player’s top bar.' },
+  { icon: 'edit', text: 'The note fills itself from the subtitle on screen — edit it or leave it.' },
 ];
 
 /**
@@ -34,10 +32,11 @@ export function MomentsEmptyState({ restoreSlot }: { restoreSlot?: ReactNode }) 
             justifyContent: 'center',
           }}
         >
-          <Ionicons
+          <AppIcon
             name="bookmark"
             size={icon.lg}
             color={colors.onSecondaryContainer ?? colors.onSurface}
+            weight="bold"
           />
         </View>
         <AppText variant="headline">No moments yet</AppText>
@@ -54,14 +53,14 @@ export function MomentsEmptyState({ restoreSlot }: { restoreSlot?: ReactNode }) 
       <View
         style={{
           backgroundColor: colors.surfaceContainer ?? colors.surfaceVariant,
-          borderRadius: radius.md,
+          borderRadius: radius.lg,
           padding: spacing.lg,
           gap: spacing.lg,
         }}
       >
         {STEPS.map((step) => (
           <View key={step.text} style={{ flexDirection: 'row', gap: spacing.md, alignItems: 'center' }}>
-            <Ionicons name={step.icon} size={icon.md} color={colors.primary} />
+            <AppIcon name={step.icon} size={icon.md} color={colors.primary} />
             <AppText variant="body" style={{ flex: 1 }}>
               {step.text}
             </AppText>

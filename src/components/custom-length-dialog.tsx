@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
-import { msToParts, partsToMs, type LengthUnit } from '@/library/filter-videos';
+import { AppText } from './app-text';
 import { adaptiveSheetStyle } from './constrained-container';
+import { msToParts, partsToMs, type LengthUnit } from '@/library/filter-videos';
 import { useTheme } from '@/theme/theme-provider';
 import { useLayout } from '@/theme/use-layout';
 
@@ -46,22 +47,22 @@ export function CustomLengthDialog({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
-      {/*
-        A React Native Modal is its own Android window and does not inherit the
-        activity's `windowSoftInputMode="adjustResize"`, so this sheet would sit
-        under the keyboard its own input raises. Padding the bottom shrinks the
-        backdrop by the keyboard's height. Same fix as moment-note-sheet.tsx.
-      */}
       <KeyboardAvoidingView style={styles.fill} behavior="padding">
         <Pressable style={styles.backdrop} onPress={onCancel}>
           <Pressable
             style={[
               styles.card,
               adaptiveSheetStyle(widthClass !== 'compact', 420),
-              { backgroundColor: colors.surface ?? '#1b1b1b', borderRadius: radius.xl, padding: spacing.lg },
+              {
+                backgroundColor: colors.surfaceContainerHigh ?? colors.surface ?? '#1b1b1b',
+                borderRadius: radius.xl,
+                padding: spacing.lg,
+              },
             ]}
             onPress={() => {}}>
-            <Text style={[styles.title, { color: colors.onSurface }]}>Custom length</Text>
+            <AppText variant="headline" style={{ marginBottom: spacing.lg }}>
+              Custom length
+            </AppText>
             <TextInput
               value={text}
               onChangeText={setText}
@@ -82,24 +83,33 @@ export function CustomLengthDialog({
                     onPress={() => setUnit(u.key)}
                     style={[
                       styles.unitChip,
-                      { borderRadius: radius.pill, backgroundColor: active ? colors.primary : colors.surfaceVariant ?? '#222' },
+                      {
+                        borderRadius: radius.pill,
+                        backgroundColor: active
+                          ? colors.primary
+                          : (colors.surfaceContainerHighest ?? colors.surfaceVariant ?? '#222'),
+                      },
                     ]}>
-                    <Text style={{ color: active ? colors.onPrimary ?? '#fff' : colors.onSurface, fontWeight: '600' }}>
+                    <AppText variant="label" color={active ? (colors.onPrimary ?? '#fff') : colors.onSurface}>
                       {u.label}
-                    </Text>
+                    </AppText>
                   </Pressable>
                 );
               })}
             </View>
             <View style={styles.actions}>
               <Pressable onPress={onCancel} style={styles.action}>
-                <Text style={{ color: colors.onSurfaceVariant ?? '#aaa', fontWeight: '600' }}>Cancel</Text>
+                <AppText variant="label" color={colors.onSurfaceVariant ?? '#aaa'}>
+                  Cancel
+                </AppText>
               </Pressable>
               <Pressable
                 disabled={!valid}
                 onPress={() => onConfirm(partsToMs(num, unit))}
                 style={styles.action}>
-                <Text style={{ color: valid ? colors.primary : colors.outline ?? '#555', fontWeight: '700' }}>Set</Text>
+                <AppText variant="label" color={valid ? colors.primary : (colors.outline ?? '#555')}>
+                  Set
+                </AppText>
               </Pressable>
             </View>
           </Pressable>
@@ -113,7 +123,6 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center', padding: 24 },
   card: { width: '100%', maxWidth: 360 },
-  title: { fontSize: 18, fontWeight: '700', marginBottom: 16 },
   input: { borderWidth: 1, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16 },
   unitRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
   unitChip: { paddingHorizontal: 16, paddingVertical: 8 },

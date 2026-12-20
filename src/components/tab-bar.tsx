@@ -1,12 +1,18 @@
 import type { BottomTabBarProps } from 'expo-router/build/react-navigation/bottom-tabs';
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppIcon } from '@/components/app-icon';
 import { tabIconFor, tabLabelFor } from '@/navigation/tab-icon';
+import { MOTION, resolveSpring } from '@/theme/motion';
 import { useTheme } from '@/theme/theme-provider';
 import { useLayout } from '@/theme/use-layout';
 
@@ -16,7 +22,7 @@ const PILL_H = 32;
 const PILL_TOP = 8;
 
 // Vertical space a tab screen should leave at the bottom of its scroll content
-// so the last item clears the (flush) bar.
+// so the last item clears the bar.
 export const TAB_BAR_CLEARANCE = BAR_HEIGHT + 8;
 
 /**
@@ -28,11 +34,10 @@ export function useTabBarClearance(): number {
   return navMode === 'bottom' ? TAB_BAR_CLEARANCE : 0;
 }
 
-const SPRING = { damping: 18, stiffness: 200, mass: 0.8 };
-
 export function TabBar({ state, navigation }: BottomTabBarProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   const [barWidth, setBarWidth] = useState(0);
 
   const count = state.routes.length;
@@ -40,18 +45,14 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
 
   const pos = useSharedValue(state.index);
   useEffect(() => {
-    pos.value = withSpring(state.index, SPRING);
-  }, [state.index, pos]);
+    pos.value = withSpring(state.index, resolveSpring(MOTION.defaultSpatial, reducedMotion));
+  }, [state.index, pos, reducedMotion]);
 
   const pillStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: pos.value * tabWidth + (tabWidth - PILL_W) / 2 }],
   }));
 
-  // Mirrors the pinned header's solid state (background + outlineVariant
-  // hairline) so the bar reads as the same surface as the rest of the app. The
-  // old `surfaceVariant` slab was a leftover from before the M3 Expressive pass
-  // and looked like another app's bar.
-  const barBg = colors.background ?? '#1c1b1f';
+  const barBg = colors.surfaceContainer ?? colors.background ?? '#1c1b1f';
   const pillBg = colors.secondaryContainer ?? colors.primaryContainer ?? colors.primary;
   const activeFg = colors.onSecondaryContainer ?? colors.onPrimaryContainer ?? colors.onPrimary ?? '#fff';
   const inactiveFg = colors.onSurfaceVariant ?? '#999';
@@ -64,7 +65,6 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
         {
           backgroundColor: barBg,
           paddingBottom: insets.bottom,
-          borderTopColor: colors.outlineVariant ?? colors.outline ?? 'rgba(255,255,255,0.08)',
         },
       ]}
     >
@@ -97,7 +97,12 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
               }}
             >
               <View style={[styles.iconBox, { height: PILL_H }]}>
-                <Ionicons name={focused ? icon.active : icon.inactive} size={24} color={focused ? activeFg : inactiveFg} />
+                <AppIcon
+                  name={focused ? icon.active : icon.inactive}
+                  size={24}
+                  color={focused ? activeFg : inactiveFg}
+                  weight={focused ? 'bold' : 'regular'}
+                />
               </View>
               <Text
                 numberOfLines={1}
@@ -114,7 +119,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
 }
 
 const styles = StyleSheet.create({
-  bar: { borderTopWidth: StyleSheet.hairlineWidth },
+  bar: {},
   row: { flexDirection: 'row', alignItems: 'flex-start' },
   pill: { position: 'absolute' },
   tab: { flex: 1, height: '100%', alignItems: 'center', justifyContent: 'flex-start', paddingTop: PILL_TOP, gap: 3 },

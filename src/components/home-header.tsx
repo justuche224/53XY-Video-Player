@@ -82,9 +82,7 @@ export function HomeHeader({
           StyleSheet.absoluteFill,
           solidStyle,
           {
-            backgroundColor: colors.background,
-            borderBottomWidth: StyleSheet.hairlineWidth,
-            borderBottomColor: colors.outlineVariant ?? colors.surfaceVariant ?? 'transparent',
+            backgroundColor: colors.surfaceContainer ?? colors.background,
           },
         ]}
       />
@@ -123,13 +121,13 @@ export function HomeHeader({
                 accessibilityLabel="Search library"
               />
               <IconButton
-                name="swap-vertical"
+                name="swap_vert"
                 tone="artwork"
                 onPress={onSortPress}
                 accessibilityLabel="Sort library"
               />
               <IconButton
-                name={layout === 'grid' ? 'list-outline' : 'grid-outline'}
+                name={layout === 'grid' ? 'view_list' : 'grid_view'}
                 tone="artwork"
                 onPress={() => onLayoutChange(layout === 'grid' ? 'list' : 'grid')}
                 accessibilityLabel={layout === 'grid' ? 'Switch to list' : 'Switch to grid'}

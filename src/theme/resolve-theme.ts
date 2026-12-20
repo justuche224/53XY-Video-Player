@@ -4,6 +4,74 @@ export interface Material3Theme {
   dark: Material3Scheme;
 }
 export type ColorSchemeName = 'light' | 'dark';
+export type ThemeMode = 'system' | 'light' | 'dark';
+
+export const THEME_MODES: readonly ThemeMode[] = ['system', 'light', 'dark'];
+
+export const THEME_SETTING_KEYS = {
+  mode: 'theme.mode',
+  oled: 'theme.oled',
+} as const;
+
+export function isThemeMode(value: string | null | undefined): value is ThemeMode {
+  return value === 'system' || value === 'light' || value === 'dark';
+}
+
+export function resolveColorScheme(
+  mode: ThemeMode,
+  systemScheme: ColorSchemeName | null | undefined,
+): ColorSchemeName {
+  if (mode === 'light' || mode === 'dark') return mode;
+  return systemScheme === 'dark' ? 'dark' : 'light';
+}
+
+/**
+ * `@expo/ui/jetpack-compose` returns 8-digit `#RRGGBBAA` hex tokens. Strip an
+ * opaque `FF` alpha suffix to standard 6-digit `#RRGGBB` so Reanimated color
+ * interpolation, gradients, and `expo-system-ui` all receive canonical hex.
+ */
+export function normalizeMaterialColor(value: string): string {
+  if (/^#[0-9a-fA-F]{8}$/.test(value) && value.slice(7).toUpperCase() === 'FF') {
+    return value.slice(0, 7);
+  }
+  return value;
+}
+
+export function normalizeMaterialScheme(scheme: Material3Scheme): Material3Scheme {
+  const out: Material3Scheme = {};
+  for (const [key, value] of Object.entries(scheme)) {
+    out[key] = typeof value === 'string' ? normalizeMaterialColor(value) : value;
+  }
+  return out;
+}
+
+/**
+ * True-black OLED surface ramp for dark mode. Leaves Material You accents
+ * (`primary`, `secondary`, `tertiary`, `*Container`, `onSurface*`) intact while
+ * pulling the base page to `#000000` and stepping elevated containers smoothly
+ * above pure black so cards, sheets, and grouped rows stay legible without
+ * relying on hairline borders or drop shadows.
+ */
+export const OLED_SURFACE_OVERRIDES: Material3Scheme = {
+  background: '#000000',
+  surface: '#000000',
+  surfaceDim: '#000000',
+  surfaceContainerLowest: '#000000',
+  surfaceContainerLow: '#0A0A0C',
+  surfaceContainer: '#121216',
+  surfaceContainerHigh: '#1A1A20',
+  surfaceContainerHighest: '#24242C',
+  surfaceBright: '#24242C',
+};
+
+export function applyOledOverrides(
+  colors: Material3Scheme,
+  isDark: boolean,
+  oled: boolean,
+): Material3Scheme {
+  if (!isDark || !oled) return colors;
+  return { ...colors, ...OLED_SURFACE_OVERRIDES };
+}
 
 export const SPACING = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
 
@@ -68,12 +136,11 @@ export const ON_ARTWORK = {
  * M3 elevation as a React Native 0.85 native `boxShadow` string.
  *
  * M3 uses two shadows per level: a tight key light and a wider ambient one. Dark
- * schemes get a much weaker shadow because tonal elevation (the
- * `surfaceContainer*` ramp) is what actually separates surfaces there — a strong
- * shadow on a dark background just muddies it.
+ * schemes rely primarily on the `surfaceContainer*` tonal ramp, and OLED black
+ * skips shadows completely (black shadow on `#000000` is pure wasted work).
  */
-export function shadowFor(isDark: boolean, level: ElevationLevel): string {
-  if (level === 0) return 'none';
+export function shadowFor(isDark: boolean, level: ElevationLevel, oled = false): string {
+  if (level === 0 || (isDark && oled)) return 'none';
   const key = isDark ? 0.24 : 0.18;
   const ambient = isDark ? 0.12 : 0.1;
   const spread = { 1: [1, 3, 1], 2: [2, 6, 2], 3: [4, 8, 3] }[level] as [number, number, number];
@@ -83,8 +150,13 @@ export function shadowFor(isDark: boolean, level: ElevationLevel): string {
   );
 }
 
+export interface ThemeOptions {
+  oled?: boolean;
+}
+
 export interface ThemeTokens {
   isDark: boolean;
+  isOled: boolean;
   colors: Material3Scheme;
   spacing: typeof SPACING;
   radius: typeof RADIUS;
@@ -96,16 +168,21 @@ export interface ThemeTokens {
 export function resolveTheme(
   theme: Material3Theme,
   scheme: ColorSchemeName | null | undefined,
+  options?: ThemeOptions,
 ): ThemeTokens {
   const isDark = scheme === 'dark';
-  const colors = isDark ? theme.dark : theme.light;
+  const oled = Boolean(options?.oled);
+  const isOled = isDark && oled;
+  const baseColors = isDark ? theme.dark : theme.light;
+  const colors = applyOledOverrides(baseColors, isDark, oled);
   return {
     isDark,
+    isOled,
     colors,
     spacing: SPACING,
     radius: RADIUS,
     icon: ICON,
     elevation: (level) => elevationColor(colors, level),
-    shadow: (level) => shadowFor(isDark, level),
+    shadow: (level) => shadowFor(isDark, level, oled),
   };
 }

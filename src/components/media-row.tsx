@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-
+import { AppIcon } from './app-icon';
 import { AppText } from './app-text';
 import { DurationBadge } from './duration-badge';
 import { CLEAR, Gradient } from './gradient';
@@ -61,11 +60,11 @@ export function MediaRow({
           marginBottom: spacing.sm,
           gap: spacing.md,
           borderRadius: radius.lg,
-          // Matches MediaCard: the tonal step alone is too subtle against a dark
-          // `background`, so the hairline outline carries the separation.
+          // Clean M3 tonal surface without unselected hairline borders;
+          // selection uses secondaryContainer + primary ring.
           backgroundColor: selected ? colors.secondaryContainer : elevation(2),
-          borderWidth: StyleSheet.hairlineWidth,
-          borderColor: selected ? colors.primary : (colors.outlineVariant ?? 'transparent'),
+          borderWidth: selected ? 2 : 0,
+          borderColor: selected ? colors.primary : 'transparent',
         },
       ]}>
       <View
@@ -96,7 +95,7 @@ export function MediaRow({
         ) : null}
         {selected ? (
           <View style={styles.selectedOverlay}>
-            <Ionicons name="checkmark-circle" size={24} color={colors.primary} />
+            <AppIcon name="check_circle" size={24} color={colors.primary} weight="bold" />
           </View>
         ) : null}
       </View>

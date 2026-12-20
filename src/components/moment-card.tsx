@@ -1,7 +1,8 @@
 import { Image } from 'expo-image';
-import { StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { StyleSheet, View } from 'react-native';
 
+import { AppIcon } from '@/components/app-icon';
+import { AppText } from '@/components/app-text';
 import { PressableScale } from '@/components/pressable-scale';
 import type { Moment } from '@/moments/types';
 import { formatTime } from '@/player/format-time';
@@ -43,30 +44,34 @@ export function MomentCard({ moment, selected, missing, onPress, onLongPress }: 
           />
         ) : (
           <View style={[styles.image, styles.placeholder]}>
-            <Ionicons name="image-outline" size={28} color={colors.onSurfaceVariant ?? '#888'} />
+            <AppIcon name="image" size={28} color={colors.onSurfaceVariant ?? '#888'} />
           </View>
         )}
 
         <View style={[styles.badge, { borderRadius: radius.sm }]}>
-          <Text style={styles.badgeText}>{formatTime(moment.positionMs / 1000)}</Text>
+          <AppText variant="meta" color="#fff" style={styles.badgeText}>
+            {formatTime(moment.positionMs / 1000)}
+          </AppText>
         </View>
 
         {missing && (
           <View style={[styles.missingBadge, { borderRadius: radius.sm }]}>
-            <Ionicons name="alert-circle" size={12} color="#fff" />
+            <AppIcon name="error" size={12} color="#fff" />
           </View>
         )}
       </View>
 
-      <Text
+      <AppText
+        variant="label"
         numberOfLines={1}
-        style={[styles.episode, { color: colors.onSurface, marginTop: spacing.xs }]}>
+        color={colors.onSurface}
+        style={{ marginTop: spacing.xs }}>
         {moment.episodeLabel ?? moment.title}
-      </Text>
+      </AppText>
       {moment.note ? (
-        <Text numberOfLines={2} style={[styles.note, { color: colors.onSurfaceVariant ?? '#888' }]}>
+        <AppText variant="meta" numberOfLines={2} color={colors.onSurfaceVariant ?? '#888'} style={{ marginTop: 2 }}>
           {moment.note}
-        </Text>
+        </AppText>
       ) : null}
     </PressableScale>
   );

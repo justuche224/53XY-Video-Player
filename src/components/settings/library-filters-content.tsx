@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 
+import { AppIcon, type AppIconName } from '@/components/app-icon';
 import { AppText } from '@/components/app-text';
 import { CustomLengthDialog } from '@/components/custom-length-dialog';
 import { FilterChips, type LengthPreset } from '@/components/filter-chips';
@@ -26,11 +26,11 @@ const MAX_PRESETS: LengthPreset[] = [
   { label: '1h', ms: 3_600_000 }, { label: '2h', ms: 7_200_000 }, { label: '3h', ms: 10_800_000 },
 ];
 
-function LabelRow({ icon, text }: { icon: keyof typeof Ionicons.glyphMap; text: string }) {
+function LabelRow({ icon, text }: { icon: AppIconName; text: string }) {
   const { colors } = useTheme();
   return (
     <View style={styles.labelRow}>
-      <Ionicons name={icon} size={18} color={colors.onSurfaceVariant ?? '#aaa'} />
+      <AppIcon name={icon} size={18} color={colors.onSurfaceVariant ?? '#aaa'} />
       <AppText variant="titleSmall" color={colors.onSurfaceVariant ?? colors.onSurface}>{text}</AppText>
     </View>
   );
@@ -53,7 +53,7 @@ export function LibraryFiltersContent() {
   return (
     <>
       <ScrollView contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.xl * 2 }} bounces overScrollMode="always">
-        <LabelRow icon="flash-outline" text="Duration presets" />
+        <LabelRow icon="bolt" text="Duration presets" />
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
           {DURATION_PRESETS.map(({ label, minMs }) => {
             const selected = filter.minDurationMs === minMs && filter.maxDurationMs === null;
@@ -78,16 +78,16 @@ export function LibraryFiltersContent() {
             );
           })}
         </View>
-        <LabelRow icon="time-outline" text="Hide videos shorter than" />
+        <LabelRow icon="schedule" text="Hide videos shorter than" />
         <FilterChips presets={MIN_PRESETS} value={filter.minDurationMs} onSelect={setMin} onCustom={() => setDialog('min')} />
-        <LabelRow icon="hourglass-outline" text="Hide videos longer than" />
+        <LabelRow icon="hourglass_empty" text="Hide videos longer than" />
         <FilterChips presets={MAX_PRESETS} value={filter.maxDurationMs} onSelect={setMax} onCustom={() => setDialog('max')} />
         {rangeInverted ? (
           <AppText variant="meta" color={colors.error ?? '#f66'} accessibilityRole="alert">
             The minimum length is longer than the maximum, so every video is hidden.
           </AppText>
         ) : null}
-        <LabelRow icon="text-outline" text="Ignore videos named" />
+        <LabelRow icon="text_fields" text="Ignore videos named" />
         <NamePatternList patterns={filter.namePatterns} onAdd={addNamePattern} onRemove={removeNamePattern} />
         <AppText variant="meta" color={colors.onSurfaceVariant ?? colors.onSurface}>
           {hidden > 0 ? `Hiding ${hidden} video${hidden === 1 ? '' : 's'}` : 'No videos hidden'}

@@ -1,4 +1,3 @@
-import { Ionicons } from '@expo/vector-icons';
 import { FlashList } from '@shopify/flash-list';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -7,12 +6,13 @@ import {
   Alert,
   Modal,
   StyleSheet,
-  Text,
   TextInput,
   View,
 } from 'react-native';
 
 import { AppBar } from '@/components/app-bar';
+import { AppIcon } from '@/components/app-icon';
+import { AppText } from '@/components/app-text';
 import { IconButton } from '@/components/icon-button';
 import { adaptiveSheetStyle, ConstrainedContent } from '@/components/constrained-container';
 import { Screen } from '@/components/screen';
@@ -133,14 +133,12 @@ export default function PlaylistsScreen() {
             </View>
           )}
           ListEmptyComponent={
-            <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.xl * 2 }}>
-              <Ionicons name="musical-notes-outline" size={64} color={colors.surfaceVariant ?? '#444'} />
-              <Text style={{ color: colors.onSurface, fontSize: 18, fontWeight: '600', marginTop: spacing.md }}>
-                No playlists yet
-              </Text>
-              <Text style={{ color: colors.onSurfaceVariant ?? '#888', marginTop: 8 }}>
+            <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.xl * 2, gap: spacing.sm }}>
+              <AppIcon name="library_music" size={64} color={colors.surfaceVariant ?? '#444'} />
+              <AppText variant="headline">No playlists yet</AppText>
+              <AppText variant="body" color={colors.onSurfaceVariant ?? '#888'}>
                 Tap + to create one
-              </Text>
+              </AppText>
             </View>
           }
           contentContainerStyle={{ paddingBottom: spacing.xl + tabBarClearance }}
@@ -157,17 +155,17 @@ export default function PlaylistsScreen() {
             style={[
               styles.modalContent,
               adaptiveSheetStyle(widthClass !== 'compact'),
-              { backgroundColor: colors.surface, borderRadius: radius.lg },
+              { backgroundColor: colors.surfaceContainerHigh ?? colors.surface, borderRadius: radius.xl },
             ]}>
-            <Text style={{ color: colors.onSurface, fontSize: 18, fontWeight: '600', marginBottom: 16 }}>
+            <AppText variant="headline" style={{ marginBottom: spacing.lg }}>
               New Playlist
-            </Text>
+            </AppText>
             <TextInput
               style={[
                 styles.input,
                 {
                   color: colors.onSurface,
-                  borderColor: colors.surfaceVariant,
+                  borderColor: colors.outline ?? colors.surfaceVariant,
                   borderWidth: 1,
                   borderRadius: radius.md,
                 },
@@ -180,12 +178,14 @@ export default function PlaylistsScreen() {
             />
             <View style={styles.modalActions}>
               <PressableScale onPress={() => setPromptVisible(false)} style={{ padding: 12 }}>
-                <Text style={{ color: colors.onSurfaceVariant ?? colors.onSurface, fontWeight: '600' }}>
+                <AppText variant="label" color={colors.onSurfaceVariant ?? colors.onSurface}>
                   Cancel
-                </Text>
+                </AppText>
               </PressableScale>
               <PressableScale onPress={handleCreate} style={{ padding: 12 }}>
-                <Text style={{ color: colors.primary, fontWeight: '600' }}>Create</Text>
+                <AppText variant="label" color={colors.primary}>
+                  Create
+                </AppText>
               </PressableScale>
             </View>
           </View>

@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import { AppIcon } from '@/components/app-icon';
 import { Directory, File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 import * as MediaLibrary from 'expo-media-library';
@@ -329,7 +329,7 @@ export default function MomentScreen() {
       <Screen style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.lg }}>
         <AppBar title="Moment" variant="detail" onBack={() => router.back()} />
         <View style={{ alignItems: 'center', justifyContent: 'center', flex: 1, paddingBottom: spacing.xl * 2 }}>
-          <Ionicons name="bookmark-outline" size={64} color={colors.onSurfaceVariant ?? '#444'} />
+          <AppIcon name="bookmark" size={64} color={colors.onSurfaceVariant ?? '#444'} />
           <Text
             style={{
               color: colors.onSurface,
@@ -368,7 +368,7 @@ export default function MomentScreen() {
         styles.placeholder,
         { borderRadius: radius.md, backgroundColor: colors.surfaceVariant ?? '#222' },
       ]}>
-      <Ionicons name="image-outline" size={40} color={colors.onSurfaceVariant ?? '#888'} />
+      <AppIcon name="image" size={40} color={colors.onSurfaceVariant ?? '#888'} />
     </View>
   );
 

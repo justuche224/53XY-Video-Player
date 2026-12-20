@@ -1,5 +1,6 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
+import { AppText } from './app-text';
 import { formatLengthShort } from '@/library/filter-videos';
 import { useTheme } from '@/theme/theme-provider';
 
@@ -27,16 +28,26 @@ export function FilterChips({
     <Pressable
       key={key}
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
       style={[
         styles.chip,
         {
-          borderRadius: radius.pill,
-          backgroundColor: active ? colors.primary : colors.surfaceVariant ?? '#222',
+          borderRadius: active ? radius.pill : radius.sm,
+          backgroundColor: active
+            ? (colors.secondaryContainer ?? colors.primary)
+            : (colors.surfaceContainerHigh ?? colors.surfaceVariant ?? '#222'),
         },
       ]}>
-      <Text style={{ color: active ? colors.onPrimary ?? '#fff' : colors.onSurface, fontWeight: '600' }}>
+      <AppText
+        variant="label"
+        color={
+          active
+            ? (colors.onSecondaryContainer ?? colors.onPrimary ?? '#fff')
+            : (colors.onSurfaceVariant ?? colors.onSurface)
+        }>
         {label}
-      </Text>
+      </AppText>
     </Pressable>
   );
 
@@ -51,5 +62,5 @@ export function FilterChips({
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { paddingHorizontal: 14, paddingVertical: 8 },
+  chip: { paddingHorizontal: 14, paddingVertical: 8, minHeight: 36, justifyContent: 'center' },
 });

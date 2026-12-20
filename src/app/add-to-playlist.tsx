@@ -1,4 +1,5 @@
-import { Ionicons } from '@expo/vector-icons';
+import { AppIcon } from '@/components/app-icon';
+import { AppText } from '@/components/app-text';
 import { FlashList } from '@shopify/flash-list';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -117,10 +118,11 @@ export default function AddToPlaylistScreen() {
             gap: spacing.md,
             borderRadius: radius.md,
           }}>
-          <Ionicons
-            name={isSelected ? 'checkbox' : 'square-outline'}
+          <AppIcon
+            name={isSelected ? 'check_circle' : 'radio_button_unchecked'}
             size={24}
-            color={isSelected ? colors.primary : colors.onSurfaceVariant ?? '#888'}
+            weight={isSelected ? 'bold' : 'regular'}
+            color={isSelected ? colors.primary : (colors.onSurfaceVariant ?? '#888')}
           />
           {/* Standalone (no clipping poster container), so it owns its corner. */}
           <VideoThumbnail video={item} style={styles.thumb} radius={radius.md} />
@@ -148,14 +150,14 @@ export default function AddToPlaylistScreen() {
         <View style={styles.header}>
         <View style={styles.headerLeft}>
           <PressableScale onPress={() => router.back()} style={{ padding: 4 }}>
-            <Ionicons name="arrow-back" size={24} color={colors.onSurface} />
+            <AppIcon name="arrow_back" size={24} color={colors.onSurface} />
           </PressableScale>
-          <Text style={[styles.titleText, { color: colors.onSurface }]}>Add to Playlist</Text>
+          <AppText variant="headline" color={colors.onSurface}>Add to Playlist</AppText>
         </View>
         <PressableScale onPress={handleDone} style={{ padding: 8 }}>
-          <Text style={{ color: colors.primary, fontSize: 16, fontWeight: '600' }}>
+          <AppText variant="title" color={colors.primary}>
             {doneLabel}
-          </Text>
+          </AppText>
         </PressableScale>
       </View>
 
@@ -170,12 +172,10 @@ export default function AddToPlaylistScreen() {
         extraData={selectedIds}
         contentContainerStyle={{ paddingBottom: spacing.xl }}
         ListEmptyComponent={
-          <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.xl * 2 }}>
-            <Ionicons name="search-outline" size={64} color={colors.surfaceVariant ?? '#444'} />
-            <Text style={{ color: colors.onSurface, fontSize: 18, fontWeight: '600', marginTop: spacing.md }}>
-              No videos found
-            </Text>
-            </View>
+          <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.xl * 2, gap: spacing.sm }}>
+            <AppIcon name="search" size={64} color={colors.surfaceVariant ?? '#444'} />
+            <AppText variant="headline">No videos found</AppText>
+          </View>
           }
         />
       </ConstrainedContent>

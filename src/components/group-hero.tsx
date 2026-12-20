@@ -98,7 +98,7 @@ export function GroupHero({
         </AppText>
         {target ? (
           <View style={[styles.actions, { marginTop: spacing.sm }]}>
-            <PillButton label={buttonLabel} icon="play" onPress={() => onContinue(target)} tone="filled" />
+            <PillButton label={buttonLabel} icon="play_arrow" onPress={() => onContinue(target)} tone="filled" />
           </View>
         ) : null}
       </View>

@@ -3,8 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import ReanimatedSwipeable, {
   type SwipeableMethods,
 } from 'react-native-gesture-handler/ReanimatedSwipeable';
-import { Ionicons } from '@expo/vector-icons';
-
+import { AppIcon } from './app-icon';
 import { MediaRow } from './media-row';
 import { VideoThumbnail } from './video-thumbnail';
 import type { LibraryVideo } from '@/library/types';
@@ -42,10 +41,10 @@ export function PlaylistItemRow({
   const handle = (
     <View style={styles.reorder}>
       <Pressable onPress={onMoveUp} disabled={!canMoveUp} hitSlop={6} style={{ opacity: canMoveUp ? 1 : 0.25 }}>
-        <Ionicons name="chevron-up" size={icon.md} color={colors.onSurfaceVariant ?? colors.onSurface} />
+        <AppIcon name="keyboard_arrow_up" size={icon.md} color={colors.onSurfaceVariant ?? colors.onSurface} />
       </Pressable>
       <Pressable onPress={onMoveDown} disabled={!canMoveDown} hitSlop={6} style={{ opacity: canMoveDown ? 1 : 0.25 }}>
-        <Ionicons name="chevron-down" size={icon.md} color={colors.onSurfaceVariant ?? colors.onSurface} />
+        <AppIcon name="keyboard_arrow_down" size={icon.md} color={colors.onSurfaceVariant ?? colors.onSurface} />
       </Pressable>
     </View>
   );
@@ -75,7 +74,7 @@ export function PlaylistItemRow({
             onRemove();
           }}
           style={[styles.remove, { backgroundColor: colors.error ?? '#B00020' }]}>
-          <Ionicons name="trash-outline" size={icon.md} color={colors.onError ?? '#fff'} />
+          <AppIcon name="delete" size={icon.md} color={colors.onError ?? '#fff'} />
         </Pressable>
       )}
     >

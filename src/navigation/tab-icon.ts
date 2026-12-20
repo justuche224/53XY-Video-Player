@@ -1,10 +1,9 @@
-// Pure mapping from a tab route name to its Ionicons names (filled active /
-// outline inactive). Kept pure so the floating tab bar stays presentational.
-import type { Ionicons } from '@expo/vector-icons';
+// Pure mapping from a tab route name to its Material Symbols names.
+// Active tabs render with semibold Material Symbols weight inside the M3 pill;
+// inactive tabs render at regular weight.
+import type { AppIconName } from '@/components/app-icon';
 
-type IoniconName = keyof typeof Ionicons.glyphMap;
-
-export type TabIcon = { active: IoniconName; inactive: IoniconName };
+export type TabIcon = { active: AppIconName; inactive: AppIconName };
 
 export function tabLabelFor(routeName: string): string {
   switch (routeName) {
@@ -26,16 +25,16 @@ export function tabLabelFor(routeName: string): string {
 export function tabIconFor(routeName: string): TabIcon {
   switch (routeName) {
     case 'index':
-      return { active: 'home', inactive: 'home-outline' };
+      return { active: 'home', inactive: 'home' };
     case 'playlists':
-      return { active: 'list', inactive: 'list-outline' };
+      return { active: 'playlist_play', inactive: 'playlist_play' };
     case 'history':
-      return { active: 'time', inactive: 'time-outline' };
+      return { active: 'history', inactive: 'history' };
     case 'moments':
-      return { active: 'bookmark', inactive: 'bookmark-outline' };
+      return { active: 'bookmark', inactive: 'bookmark' };
     case 'settings':
-      return { active: 'settings', inactive: 'settings-outline' };
+      return { active: 'settings', inactive: 'settings' };
     default:
-      return { active: 'ellipse', inactive: 'ellipse-outline' };
+      return { active: 'circle', inactive: 'circle' };
   }
 }

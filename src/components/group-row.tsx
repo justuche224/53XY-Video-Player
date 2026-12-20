@@ -1,7 +1,6 @@
 import { memo } from 'react';
 import { StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-
+import { AppIcon } from './app-icon';
 import { MediaRow } from './media-row';
 import { ThumbnailCollage } from './thumbnail-collage';
 import type { Group } from '@/library/types';
@@ -39,7 +38,7 @@ export const GroupRow = memo(function GroupRow({
       selected={selected}
       watched={watched}
       badge={newCount > 0 ? `${newCount} new` : undefined}
-      trailing={selected ? undefined : <Ionicons name="chevron-forward" size={icon.md} color={colors.onSurfaceVariant ?? colors.onSurface} />}
+      trailing={selected ? undefined : <AppIcon name="chevron_right" size={icon.md} color={colors.onSurfaceVariant ?? colors.onSurface} />}
     />
   );
 });

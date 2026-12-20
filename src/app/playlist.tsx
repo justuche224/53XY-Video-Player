@@ -1,4 +1,5 @@
-import { Ionicons } from '@expo/vector-icons';
+import { AppIcon } from '@/components/app-icon';
+import { AppText } from '@/components/app-text';
 import { FlashList } from '@shopify/flash-list';
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -163,19 +164,19 @@ export default function PlaylistScreen() {
         right={
           <>
             <IconButton
-              name="play"
+              name="play_arrow"
               onPress={handlePlayAll}
               disabled={!items.length}
               tint={colors.primary}
               accessibilityLabel="Play all"
             />
             <IconButton
-              name="pencil"
+              name="edit"
               onPress={() => { setNewName(playlist.name); setRenameVisible(true); }}
               accessibilityLabel="Rename playlist"
             />
             <IconButton
-              name="trash-outline"
+              name="delete"
               onPress={handleDelete}
               tint={colors.error ?? '#ef4444'}
               accessibilityLabel="Delete playlist"
@@ -219,20 +220,18 @@ export default function PlaylistScreen() {
                 paddingHorizontal: 24,
                 borderRadius: radius.pill,
               }}>
-              <Ionicons name="add" size={20} color={colors.onPrimaryContainer ?? colors.primary} />
-              <Text style={{ color: colors.onPrimaryContainer ?? colors.primary, fontWeight: '600' }}>Add Videos</Text>
+              <AppIcon name="add" size={20} color={colors.onPrimaryContainer ?? colors.primary} />
+              <AppText variant="label" color={colors.onPrimaryContainer ?? colors.primary}>Add Videos</AppText>
             </PressableScale>
           </View>
         }
         ListEmptyComponent={
-          <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.xl * 2 }}>
-            <Ionicons name="list-outline" size={64} color={colors.surfaceVariant ?? '#444'} />
-            <Text style={{ color: colors.onSurface, fontSize: 18, fontWeight: '600', marginTop: spacing.md }}>
-              No videos yet
-            </Text>
-            <Text style={{ color: colors.onSurfaceVariant ?? '#888', marginTop: 8 }}>
+          <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.xl * 2, gap: spacing.sm }}>
+            <AppIcon name="playlist_play" size={64} color={colors.surfaceVariant ?? '#444'} />
+            <AppText variant="headline">No videos yet</AppText>
+            <AppText variant="body" color={colors.onSurfaceVariant ?? '#888'}>
               Add some videos to get started
-            </Text>
+            </AppText>
           </View>
         }
       />

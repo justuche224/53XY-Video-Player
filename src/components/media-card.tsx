@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { AppIcon } from './app-icon';
 import { AppText } from './app-text';
 import { DurationBadge } from './duration-badge';
 import { CLEAR, Gradient } from './gradient';
@@ -41,7 +41,7 @@ export function MediaCard({
   watched?: boolean;
   badge?: string;
 }) {
-  const { colors, spacing, radius, elevation, shadow } = useTheme();
+  const { colors, spacing, radius, elevation, shadow, isDark } = useTheme();
   return (
     <PressableScale
       onPress={onPress}
@@ -52,17 +52,15 @@ export function MediaCard({
         margin: spacing.sm,
         padding: spacing.xs + 2,
         borderRadius: radius.lg,
-        // elevation(2) rather than (1): on a dark Material You palette
-        // surfaceContainerLow sits only a tone or two off `background`, which read
-        // as no separation at all on device. The hairline outline does the rest —
-        // tonal steps alone are too subtle for a card floating on a dark page.
+        // M3 Expressive tonal surface separation without dark-mode hairlines
+        // or muddy dark shadows; selection adds a crisp primary outline ring.
         backgroundColor: selected ? colors.secondaryContainer : elevation(2),
-        borderWidth: StyleSheet.hairlineWidth,
-        borderColor: selected ? colors.primary : (colors.outlineVariant ?? 'transparent'),
+        borderWidth: selected ? 2 : 0,
+        borderColor: selected ? colors.primary : 'transparent',
         // Clips the Android ripple to the rounded corner. It does not clip the
         // shadow: `overflow` bounds descendants, never the element's own box-shadow.
         overflow: 'hidden',
-        boxShadow: shadow(1),
+        boxShadow: isDark ? 'none' : shadow(1),
       }}>
       <View
         style={[
@@ -105,7 +103,7 @@ export function MediaCard({
         ) : null}
         {selected ? (
           <View style={styles.selectedOverlay}>
-            <Ionicons name="checkmark-circle" size={24} color={colors.primary} />
+            <AppIcon name="check_circle" size={24} color={colors.primary} weight="bold" />
           </View>
         ) : null}
       </View>

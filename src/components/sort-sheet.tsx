@@ -1,6 +1,7 @@
-import { Modal, Pressable, StyleSheet, Text } from 'react-native';
+import { Modal, Pressable, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppText } from './app-text';
 import { adaptiveSheetStyle } from './constrained-container';
 import { DEFAULT_DIR, SORT_KEYS, SORT_LABELS, type SortDir, type SortKey } from '@/library/sort-groups';
 import { useTheme } from '@/theme/theme-provider';
@@ -38,7 +39,7 @@ export function SortSheet({
             styles.sheet,
             adaptiveSheetStyle(widthClass !== 'compact'),
             {
-              backgroundColor: colors.surface ?? '#1b1b1b',
+              backgroundColor: colors.surfaceContainerLow ?? colors.surface ?? '#1b1b1b',
               borderTopLeftRadius: radius.xl,
               borderTopRightRadius: radius.xl,
               padding: spacing.lg,
@@ -46,18 +47,20 @@ export function SortSheet({
             },
           ]}
           onPress={() => {}}>
-          <Text style={[styles.title, { color: colors.onSurface }]}>Sort by</Text>
+          <AppText variant="headline" style={{ marginBottom: spacing.md }}>
+            Sort by
+          </AppText>
           {SORT_KEYS.map((k) => {
             const active = k === sortKey;
             return (
               <Pressable key={k} onPress={() => choose(k)} style={styles.row}>
-                <Text style={{ color: active ? colors.primary : colors.onSurface, fontSize: 16, fontWeight: active ? '700' : '500' }}>
+                <AppText variant={active ? 'title' : 'body'} color={active ? colors.primary : colors.onSurface}>
                   {SORT_LABELS[k]}
-                </Text>
+                </AppText>
                 {active ? (
-                  <Text style={{ color: colors.primary, fontSize: 16, fontWeight: '700' }}>
+                  <AppText variant="title" color={colors.primary}>
                     {sortDir === 'asc' ? '↑' : '↓'}
-                  </Text>
+                  </AppText>
                 ) : null}
               </Pressable>
             );
@@ -71,6 +74,5 @@ export function SortSheet({
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
   sheet: { width: '100%' },
-  title: { fontSize: 18, fontWeight: '700', marginBottom: 12 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 12 },
 });

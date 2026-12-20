@@ -34,7 +34,7 @@ export function AppBar({
           // Pulled left so the 40dp touch target still leaves the glyph optically
           // aligned with the screen's content margin.
           <View style={styles.back}>
-            <IconButton name="arrow-back" tone="plain" onPress={onBack} accessibilityLabel="Go back" />
+            <IconButton name="arrow_back" tone="plain" onPress={onBack} accessibilityLabel="Go back" />
           </View>
         ) : null}
         <AppText

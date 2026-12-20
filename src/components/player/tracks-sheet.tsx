@@ -105,7 +105,7 @@ export function TracksSheet({
           style={[
             styles.sheet,
             {
-              backgroundColor: colors.surface ?? '#1e1e1e',
+              backgroundColor: colors.surfaceContainerLow ?? colors.surface ?? '#1e1e1e',
               borderRadius: radius.xl,
               paddingTop: spacing.lg,
               paddingBottom: spacing.xl,

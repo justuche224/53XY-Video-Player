@@ -1,7 +1,7 @@
 // src/components/search-bar.tsx
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 
+import { AppIcon } from './app-icon';
 import { ON_ARTWORK } from '@/theme/resolve-theme';
 import { useTheme } from '@/theme/theme-provider';
 
@@ -30,7 +30,7 @@ export function SearchBar({
 
   return (
     <View style={[styles.container, { backgroundColor: background, borderRadius: radius.pill }]}>
-      <Ionicons name="search" size={20} color={hint} />
+      <AppIcon name="search" size={20} color={hint} />
       <TextInput
         value={value}
         onChangeText={onChangeText}
@@ -46,7 +46,7 @@ export function SearchBar({
           hitSlop={10}
           accessibilityRole="button"
           accessibilityLabel={value.length > 0 ? 'Clear search' : 'Close search'}>
-          <Ionicons name="close-circle" size={20} color={hint} />
+          <AppIcon name="cancel" size={20} color={hint} />
         </Pressable>
       ) : null}
     </View>

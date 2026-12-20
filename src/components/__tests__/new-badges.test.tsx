@@ -10,7 +10,7 @@ jest.mock('../video-thumbnail', () => ({ VideoThumbnail: () => null }));
 jest.mock('../pressable-scale', () => ({
   PressableScale: require('react-native').Pressable,
 }));
-jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
+jest.mock('../app-icon', () => ({ AppIcon: () => null }));
 jest.mock('@/theme/theme-provider', () => ({
   useTheme: () => ({
     colors: {
