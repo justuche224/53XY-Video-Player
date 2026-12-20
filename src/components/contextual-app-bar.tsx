@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import Animated, { FadeInUp, FadeOutUp, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from './app-text';
@@ -10,6 +10,10 @@ import { useTheme } from '@/theme/theme-provider';
 
 export type { OverflowAction } from './overflow-menu-sheet';
 
+/**
+ * Floating M3 Expressive vibrant selection toolbar (`primaryContainer` pill)
+ * hovering over the top inset while items are selected.
+ */
 export function ContextualAppBar({
   selectedCount,
   onClearSelection,
@@ -26,40 +30,71 @@ export function ContextualAppBar({
   onDelete: () => void;
   overflowActions: OverflowAction[];
 }) {
-  const { colors, spacing } = useTheme();
+  const { colors, radius, spacing, shadow, isDark } = useTheme();
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   const [overflowOpen, setOverflowOpen] = useState(false);
+
+  const containerBg = colors.primaryContainer ?? colors.surfaceContainerHigh ?? colors.surfaceVariant;
+  const contentFg = colors.onPrimaryContainer ?? colors.onSurface;
 
   return (
     <>
       <Animated.View
-        entering={FadeIn.duration(150)}
-        exiting={FadeOut.duration(150)}
+        entering={reducedMotion ? undefined : FadeInUp.springify().damping(22).stiffness(360)}
+        exiting={reducedMotion ? undefined : FadeOutUp.duration(140)}
         style={[
           styles.pinned,
           {
-            paddingTop: insets.top + spacing.sm,
+            top: insets.top + spacing.xs,
+            left: spacing.md,
+            right: spacing.md,
+            borderRadius: radius.pill,
             paddingHorizontal: spacing.sm,
-            backgroundColor: colors.surfaceContainerHigh ?? colors.surfaceVariant,
+            paddingVertical: spacing.xs,
+            backgroundColor: containerBg,
+            boxShadow: isDark ? 'none' : shadow(2),
           },
         ]}>
-        <View style={[styles.row, { gap: spacing.xs, minHeight: 48, paddingBottom: spacing.sm }]}>
+        <View style={[styles.row, { gap: spacing.xs, minHeight: 48 }]}>
           <IconButton
             name="close"
+            tone="plain"
+            tint={contentFg}
             onPress={onClearSelection}
             accessibilityLabel="Clear selection"
           />
-          <AppText variant="title" style={{ flex: 1, paddingLeft: spacing.xs }}>
+          <AppText variant="title" color={contentFg} style={{ flex: 1, paddingLeft: spacing.xs }}>
             {selectedCount}
           </AppText>
           {onPlay ? (
-            <IconButton name="play_arrow" onPress={onPlay} accessibilityLabel="Play selected" />
+            <IconButton
+              name="play_arrow"
+              tone="plain"
+              tint={contentFg}
+              onPress={onPlay}
+              accessibilityLabel="Play selected"
+            />
           ) : null}
-          <IconButton name="share" onPress={onShare} accessibilityLabel="Share selected" />
-          <IconButton name="delete" onPress={onDelete} accessibilityLabel="Delete selected" />
+          <IconButton
+            name="share"
+            tone="plain"
+            tint={contentFg}
+            onPress={onShare}
+            accessibilityLabel="Share selected"
+          />
+          <IconButton
+            name="delete"
+            tone="plain"
+            tint={contentFg}
+            onPress={onDelete}
+            accessibilityLabel="Delete selected"
+          />
           {overflowActions.length > 0 ? (
             <IconButton
               name="more_vert"
+              tone="plain"
+              tint={contentFg}
               onPress={() => setOverflowOpen(true)}
               accessibilityLabel="More actions"
             />
@@ -76,6 +111,6 @@ export function ContextualAppBar({
 }
 
 const styles = StyleSheet.create({
-  pinned: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 20 },
+  pinned: { position: 'absolute', zIndex: 25 },
   row: { flexDirection: 'row', alignItems: 'center' },
 });

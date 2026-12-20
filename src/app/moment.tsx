@@ -7,11 +7,8 @@ import * as Sharing from 'expo-sharing';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
-  Modal,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -20,7 +17,9 @@ import {
 } from 'react-native';
 
 import { AppBar } from '@/components/app-bar';
-import { adaptiveSheetStyle } from '@/components/constrained-container';
+import { AppText } from '@/components/app-text';
+import { ExpressiveLoader } from '@/components/expressive-loader';
+import { ExpressiveSheet } from '@/components/expressive-sheet';
 import { ListItem } from '@/components/list-item';
 import { MomentNoteSheet } from '@/components/player/moment-note-sheet';
 import { PressableScale } from '@/components/pressable-scale';
@@ -421,7 +420,7 @@ export default function MomentScreen() {
                     ? 'Remuxing lossless MP4 clip'
                     : 'Save or share a 5s, 10s, or 15s clip'
               }
-              trailing={exportingClip ? <ActivityIndicator size="small" color={colors.primary} /> : undefined}
+              trailing={exportingClip ? <ExpressiveLoader size={22} color={colors.primary} /> : undefined}
               onPress={missing || exportingClip ? undefined : () => setClipPickerOpen(true)}
             />
           )}
@@ -471,116 +470,83 @@ export default function MomentScreen() {
         />
       )}
 
-      {clipPickerOpen && (
-        <Modal transparent animationType="slide" onRequestClose={() => setClipPickerOpen(false)}>
-          <Pressable style={styles.sheetBackdrop} onPress={() => setClipPickerOpen(false)}>
-            <Pressable
+      <ExpressiveSheet
+        visible={clipPickerOpen}
+        onDismiss={() => setClipPickerOpen(false)}
+        contentStyle={{ paddingHorizontal: spacing.lg }}>
+        <AppText variant="headline">Export clip</AppText>
+        <AppText
+          variant="meta"
+          color={colors.onSurfaceVariant ?? '#999'}
+          style={{ marginTop: spacing.xs }}>
+          Choose clip length centered on this moment
+        </AppText>
+        <View style={[styles.lengthRow, { gap: spacing.sm, marginTop: spacing.lg }]}>
+          {CLIP_LENGTH_OPTIONS.map((len) => (
+            <PressableScale
+              key={len}
+              onPress={() => void onExportClipLength(len)}
               style={[
-                styles.sheet,
-                adaptiveSheetStyle(widthClass !== 'compact'),
+                styles.lengthChip,
                 {
-                  width: widthClass !== 'compact' ? '100%' : undefined,
-                  backgroundColor: colors.surface ?? '#1e1e1e',
-                  borderRadius: radius.xl,
-                  paddingTop: spacing.lg,
-                  paddingBottom: spacing.xl,
-                  paddingHorizontal: spacing.lg,
-                  marginHorizontal: spacing.md,
+                  backgroundColor: colors.surfaceContainerHigh ?? colors.surfaceVariant ?? 'rgba(255,255,255,0.08)',
+                  borderRadius: radius.pill,
+                  paddingVertical: spacing.md,
                 },
               ]}>
-              <View style={[styles.sheetHandle, { backgroundColor: colors.outline ?? '#555' }]} />
-              <Text style={[styles.sheetHeader, { color: colors.onSurface }]}>Export clip</Text>
-              <Text
-                style={[
-                  styles.sheetSubtitle,
-                  { color: colors.onSurfaceVariant ?? '#999', marginTop: spacing.xs },
-                ]}>
-                Choose clip length centered on this moment
-              </Text>
-              <View style={[styles.lengthRow, { gap: spacing.sm, marginTop: spacing.lg }]}>
-                {CLIP_LENGTH_OPTIONS.map((len) => (
-                  <PressableScale
-                    key={len}
-                    onPress={() => void onExportClipLength(len)}
-                    style={[
-                      styles.lengthChip,
-                      {
-                        backgroundColor: colors.surfaceVariant ?? 'rgba(255,255,255,0.08)',
-                        borderRadius: radius.md,
-                        paddingVertical: spacing.md,
-                      },
-                    ]}>
-                    <Text style={[styles.lengthChipText, { color: colors.onSurface }]}>{len}s</Text>
-                  </PressableScale>
-                ))}
-              </View>
-              <View style={[styles.sheetActions, { marginTop: spacing.lg }]}>
-                <PressableScale onPress={() => setClipPickerOpen(false)}>
-                  <Text style={[styles.sheetActionText, { color: colors.onSurfaceVariant ?? '#999' }]}>
-                    Cancel
-                  </Text>
-                </PressableScale>
-              </View>
-            </Pressable>
-          </Pressable>
-        </Modal>
-      )}
+              <AppText variant="title" color={colors.onSurface}>{len}s</AppText>
+            </PressableScale>
+          ))}
+        </View>
+        <View style={[styles.sheetActions, { marginTop: spacing.lg }]}>
+          <PressableScale onPress={() => setClipPickerOpen(false)} style={{ paddingVertical: 8, paddingHorizontal: 12 }}>
+            <AppText variant="label" color={colors.onSurfaceVariant ?? '#999'}>
+              Cancel
+            </AppText>
+          </PressableScale>
+        </View>
+      </ExpressiveSheet>
 
-      {exportedClip && (
-        <Modal
-          transparent
-          animationType="slide"
-          onRequestClose={onCloseClipModal}>
-          <Pressable style={styles.sheetBackdrop} onPress={onCloseClipModal}>
-            <Pressable
-              style={[
-                styles.sheet,
-                adaptiveSheetStyle(widthClass !== 'compact'),
-                {
-                  width: widthClass !== 'compact' ? '100%' : undefined,
-                  backgroundColor: colors.surface ?? '#1e1e1e',
-                  borderRadius: radius.xl,
-                  paddingTop: spacing.lg,
-                  paddingBottom: spacing.xl,
-                  paddingHorizontal: spacing.lg,
-                  marginHorizontal: spacing.md,
-                },
-              ]}>
-              <View style={[styles.sheetHandle, { backgroundColor: colors.outline ?? '#555' }]} />
-              <Text style={[styles.sheetHeader, { color: colors.onSurface }]}>Clip ready</Text>
-              <Text
-                style={[
-                  styles.sheetSubtitle,
-                  { color: colors.onSurfaceVariant ?? '#999', marginTop: spacing.xs },
-                ]}>
-                {`${exportedClip.lengthSec}s MP4 clip exported`}
-              </Text>
-              <View style={{ marginTop: spacing.md }}>
-                <SettingsGroup insetDividers={false}>
-                  <ListItem
-                    title="Share clip"
-                    onPress={savingClip ? undefined : () => void onShareClip()}
-                  />
-                  <ListItem
-                    title={savingClip ? 'Saving to gallery…' : 'Save to gallery'}
-                    trailing={
-                      savingClip ? <ActivityIndicator size="small" color={colors.primary} /> : undefined
-                    }
-                    onPress={savingClip ? undefined : () => void onSaveClipToGallery()}
-                  />
-                </SettingsGroup>
-              </View>
-              <View style={[styles.sheetActions, { marginTop: spacing.md }]}>
-                <PressableScale onPress={onCloseClipModal}>
-                  <Text style={[styles.sheetActionText, { color: colors.onSurfaceVariant ?? '#999' }]}>
-                    Close
-                  </Text>
-                </PressableScale>
-              </View>
-            </Pressable>
-          </Pressable>
-        </Modal>
-      )}
+      <ExpressiveSheet
+        visible={exportedClip !== null}
+        onDismiss={onCloseClipModal}
+        contentStyle={{ paddingHorizontal: spacing.lg }}>
+        {exportedClip ? (
+          <>
+            <AppText variant="headline">Clip ready</AppText>
+            <AppText
+              variant="meta"
+              color={colors.onSurfaceVariant ?? '#999'}
+              style={{ marginTop: spacing.xs }}>
+              {`${exportedClip.lengthSec}s MP4 clip exported`}
+            </AppText>
+            <View style={{ marginTop: spacing.md }}>
+              <SettingsGroup insetDividers={false}>
+                <ListItem
+                  icon="share"
+                  title="Share clip"
+                  onPress={savingClip ? undefined : () => void onShareClip()}
+                />
+                <ListItem
+                  icon="download"
+                  title={savingClip ? 'Saving to gallery…' : 'Save to gallery'}
+                  trailing={
+                    savingClip ? <ExpressiveLoader size={22} color={colors.primary} /> : undefined
+                  }
+                  onPress={savingClip ? undefined : () => void onSaveClipToGallery()}
+                />
+              </SettingsGroup>
+            </View>
+            <View style={[styles.sheetActions, { marginTop: spacing.md }]}>
+              <PressableScale onPress={onCloseClipModal} style={{ paddingVertical: 8, paddingHorizontal: 12 }}>
+                <AppText variant="label" color={colors.onSurfaceVariant ?? '#999'}>
+                  Close
+                </AppText>
+              </PressableScale>
+            </View>
+          </>
+        ) : null}
+      </ExpressiveSheet>
     </Screen>
   );
 }

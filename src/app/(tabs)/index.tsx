@@ -427,6 +427,9 @@ export default function LibraryScreen() {
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginVertical: spacing.md }}>
           {WATCH_FILTERS.map(({ value, label }) => {
             const selected = value === watchFilter;
+            const chipFg = selected
+              ? (colors.onSecondaryContainer ?? colors.onPrimary)
+              : (colors.onSurfaceVariant ?? colors.onSurface);
             return (
               <Pressable
                 key={value}
@@ -438,18 +441,20 @@ export default function LibraryScreen() {
                   setSelectedKeys(new Set());
                 }}
                 style={{
-                  minHeight: 44,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                  minHeight: 40,
                   justifyContent: 'center',
                   paddingHorizontal: spacing.md,
-                  borderRadius: radius.pill,
+                  borderRadius: selected ? radius.pill : radius.sm,
                   backgroundColor: selected
                     ? (colors.secondaryContainer ?? colors.primary)
                     : (colors.surfaceContainerHigh ?? colors.surfaceVariant),
                 }}
               >
-                <AppText variant="label" color={selected
-                  ? (colors.onSecondaryContainer ?? colors.onPrimary)
-                  : (colors.onSurfaceVariant ?? colors.onSurface)}>
+                {selected ? <AppIcon name="check" size={16} color={chipFg} weight="bold" /> : null}
+                <AppText variant="label" color={chipFg}>
                   {label}
                 </AppText>
               </Pressable>

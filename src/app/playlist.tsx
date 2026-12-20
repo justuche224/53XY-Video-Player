@@ -1,14 +1,16 @@
-import { AppIcon } from '@/components/app-icon';
-import { AppText } from '@/components/app-text';
 import { FlashList } from '@shopify/flash-list';
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Alert, Modal, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, StyleSheet, TextInput, View } from 'react-native';
 
 import { AppBar } from '@/components/app-bar';
+import { AppIcon } from '@/components/app-icon';
+import { AppText } from '@/components/app-text';
+import { ConstrainedContent } from '@/components/constrained-container';
+import { ExpressiveDialog } from '@/components/expressive-dialog';
 import { IconButton } from '@/components/icon-button';
-import { adaptiveSheetStyle, ConstrainedContent } from '@/components/constrained-container';
+import { PillButton } from '@/components/pill-button';
 import { Screen } from '@/components/screen';
 import { useLayout } from '@/theme/use-layout';
 import { PlaylistItemRow } from '@/components/playlist-item-row';
@@ -237,48 +239,39 @@ export default function PlaylistScreen() {
       />
       </ConstrainedContent>
 
-      <Modal
-        transparent
+      <ExpressiveDialog
         visible={renameVisible}
-        animationType="fade"
-        onRequestClose={() => setRenameVisible(false)}>
-        <View style={[styles.modalOverlay, { backgroundColor: 'rgba(0,0,0,0.5)' }]}>
-          <View
-            style={[
-              styles.modalContent,
-              adaptiveSheetStyle(widthClass !== 'compact'),
-              { backgroundColor: colors.surface, borderRadius: radius.lg },
-            ]}>
-            <Text style={{ color: colors.onSurface, fontSize: 18, fontWeight: '600', marginBottom: 16 }}>
-              Rename Playlist
-            </Text>
-            <TextInput
-              style={[
-                styles.input,
-                {
-                  color: colors.onSurface,
-                  borderColor: colors.surfaceVariant,
-                  borderWidth: 1,
-                  borderRadius: radius.md,
-                },
-              ]}
-              placeholder="Enter a new name"
-              placeholderTextColor={colors.onSurfaceVariant ?? '#888'}
-              value={newName}
-              onChangeText={setNewName}
-              autoFocus
-            />
-            <View style={styles.modalActions}>
-              <PressableScale onPress={() => setRenameVisible(false)} style={{ padding: 12 }}>
-                <Text style={{ color: colors.onSurfaceVariant ?? colors.onSurface, fontWeight: '600' }}>Cancel</Text>
-              </PressableScale>
-              <PressableScale onPress={handleRename} style={{ padding: 12 }}>
-                <Text style={{ color: colors.primary, fontWeight: '600' }}>Rename</Text>
-              </PressableScale>
-            </View>
-          </View>
+        onDismiss={() => setRenameVisible(false)}
+        avoidKeyboard>
+        <AppText variant="headline" style={{ marginBottom: spacing.lg }}>
+          Rename Playlist
+        </AppText>
+        <TextInput
+          style={[
+            styles.input,
+            {
+              color: colors.onSurface,
+              borderColor: colors.outline ?? colors.surfaceVariant,
+              borderWidth: 1,
+              borderRadius: radius.md,
+            },
+          ]}
+          placeholder="Enter a new name"
+          placeholderTextColor={colors.onSurfaceVariant ?? '#888'}
+          value={newName}
+          onChangeText={setNewName}
+          autoFocus
+          onSubmitEditing={handleRename}
+        />
+        <View style={styles.modalActions}>
+          <PressableScale onPress={() => setRenameVisible(false)} style={{ padding: 12 }}>
+            <AppText variant="label" color={colors.onSurfaceVariant ?? colors.onSurface}>
+              Cancel
+            </AppText>
+          </PressableScale>
+          <PillButton label="Rename" onPress={handleRename} tone="filled" />
         </View>
-      </Modal>
+      </ExpressiveDialog>
     </Screen>
   );
 }

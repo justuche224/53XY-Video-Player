@@ -1,8 +1,9 @@
 // src/components/player/tracks-sheet.tsx
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { VideoPlayer } from 'expo-video';
 import type { SubtitleTrack, AudioTrack } from 'expo-video';
 
+import { ExpressiveSheet } from '@/components/expressive-sheet';
 import { PressableScale } from '@/components/pressable-scale';
 import { useTheme } from '@/theme/theme-provider';
 import {
@@ -99,22 +100,13 @@ export function TracksSheet({
   );
 
   return (
-    <Modal transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: colors.surfaceContainerLow ?? colors.surface ?? '#1e1e1e',
-              borderRadius: radius.xl,
-              paddingTop: spacing.lg,
-              paddingBottom: spacing.xl,
-              marginHorizontal: spacing.md,
-            },
-          ]}>
-          <View style={[styles.handle, { backgroundColor: colors.outline ?? '#555' }]} />
-
-          <ScrollView showsVerticalScrollIndicator={false}>
+    <ExpressiveSheet
+      visible
+      onDismiss={onClose}
+      skipPartiallyExpanded={false}
+      initialFullyExpanded
+      contentStyle={{ maxHeight: 480 }}>
+      <ScrollView showsVerticalScrollIndicator={false}>
             {showAudioSection && (
               <>
                 <Text
@@ -410,10 +402,8 @@ export function TracksSheet({
               </>
             )}
 
-          </ScrollView>
-        </Pressable>
-      </Pressable>
-    </Modal>
+      </ScrollView>
+    </ExpressiveSheet>
   );
 }
 

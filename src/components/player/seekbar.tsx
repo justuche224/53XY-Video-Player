@@ -1,13 +1,19 @@
 // src/components/player/seekbar.tsx
+import { LinearWavyProgressIndicator } from '@expo/ui/jetpack-compose';
+import { fillMaxWidth } from '@expo/ui/jetpack-compose/modifiers';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
+  withSpring,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { ExpressiveHost, useCanUseCompose } from '@/components/expressive-host';
+import { MOTION, resolveSpring } from '@/theme/motion';
 import { useTheme } from '@/theme/theme-provider';
 import { usePlayerGestureRelations } from './player-gesture-relations';
 import { PreviewBubble, BUBBLE_WIDTH } from './preview-bubble';
@@ -15,6 +21,8 @@ import { PreviewBubble, BUBBLE_WIDTH } from './preview-bubble';
 interface SeekbarProps {
   positionSec: number;
   durationSec: number;
+  /** When true, renders the M3 Expressive wavy active track on Android while playing. */
+  playing?: boolean;
   onSeek: (sec: number) => void;
   /** When set, dragging shows a preview bubble above the thumb. */
   previewFor?: (sec: number) => string | null;
@@ -28,6 +36,7 @@ interface SeekbarProps {
 export function Seekbar({
   positionSec,
   durationSec,
+  playing = false,
   onSeek,
   previewFor,
   momentNoteFor,
@@ -35,6 +44,9 @@ export function Seekbar({
   loopRange,
 }: SeekbarProps) {
   const { colors } = useTheme();
+  const canUseCompose = useCanUseCompose();
+  const reducedMotion = useReducedMotion();
+  const springConfig = resolveSpring(MOTION.fastSpatial, reducedMotion);
 
   // Layout width stored in a shared value so it is worklet-accessible
   const barWidth = useSharedValue(0);
@@ -44,6 +56,7 @@ export function Seekbar({
   const [dragFraction, setDragFraction] = useState<number | null>(null);
 
   const isDragging = useSharedValue(false);
+  const dragScale = useSharedValue(0);
   // 0–1 fraction, updated while dragging
   const dragProgress = useSharedValue(0);
 
@@ -72,6 +85,7 @@ export function Seekbar({
       .onBegin((e) => {
         'worklet';
         isDragging.value = true;
+        dragScale.value = withSpring(1, springConfig);
         if (barWidth.value > 0) {
           const f = Math.min(1, Math.max(0, e.x / barWidth.value));
           dragProgress.value = f;
@@ -94,25 +108,34 @@ export function Seekbar({
         // a backward snap when isDragging is cleared.
         liveProgressSV.value = fraction;
         isDragging.value = false;
+        dragScale.value = withSpring(0, springConfig);
         scheduleOnRN(commitSeek, fraction);
       })
       .onFinalize(() => {
         'worklet';
         isDragging.value = false;
+        dragScale.value = withSpring(0, springConfig);
         scheduleOnRN(setDragFraction, null);
       });
     if (playerGestureRelations) g.blocksExternalGesture(...playerGestureRelations);
     return g;
-  }, [barWidth, commitSeek, dragProgress, isDragging, liveProgressSV, playerGestureRelations]);
+  }, [barWidth, commitSeek, dragProgress, dragScale, isDragging, liveProgressSV, playerGestureRelations, springConfig]);
 
   const filledStyle = useAnimatedStyle(() => {
     const progress = isDragging.value ? dragProgress.value : liveProgressSV.value;
     return { width: `${progress * 100}%` as `${number}%` };
   });
 
+  // M3 Expressive vertical pill handle: widens and grows slightly while scrubbing.
   const thumbStyle = useAnimatedStyle(() => {
     const progress = isDragging.value ? dragProgress.value : liveProgressSV.value;
-    return { left: `${progress * 100}%` as `${number}%` };
+    return {
+      left: `${progress * 100}%` as `${number}%`,
+      transform: [
+        { scaleX: 1 + dragScale.value * 0.4 },
+        { scaleY: 1 + dragScale.value * 0.18 },
+      ],
+    };
   });
 
   const dragSec = dragFraction !== null ? dragFraction * durationSec : null;
@@ -122,6 +145,8 @@ export function Seekbar({
       ? Math.min(Math.max(dragFraction * barWidthJs, BUBBLE_WIDTH / 2), barWidthJs - BUBBLE_WIDTH / 2) -
         BUBBLE_WIDTH / 2
       : 0;
+
+  const showWavy = canUseCompose && playing && dragFraction === null && !reducedMotion;
 
   return (
     <GestureDetector gesture={pan}>
@@ -140,20 +165,50 @@ export function Seekbar({
             />
           </View>
         )}
-        {/* track */}
-        <View style={[styles.track, { backgroundColor: 'rgba(255,255,255,0.3)' }]}>
-          {/* filled portion */}
-          <Animated.View
-            style={[styles.filled, { backgroundColor: colors.primary }, filledStyle]}
-          />
-          {markers?.map((fraction, i) => (
-            <View
-              key={`${fraction}-${i}`}
-              pointerEvents="none"
-              style={[styles.marker, { left: `${fraction * 100}%` }]}
+
+        {showWavy ? (
+          <View style={styles.wavyWrap} pointerEvents="none">
+            <ExpressiveHost matchContents={{ vertical: true }} style={styles.wavyHost} pointerEvents="none">
+              <LinearWavyProgressIndicator
+                progress={liveProgress}
+                color={colors.primary}
+                trackColor="rgba(255,255,255,0.3)"
+                stopSize={4}
+                modifiers={[fillMaxWidth()]}
+              />
+            </ExpressiveHost>
+          </View>
+        ) : (
+          <View style={[styles.track, { backgroundColor: 'rgba(255,255,255,0.3)' }]}>
+            <Animated.View
+              style={[styles.filled, { backgroundColor: colors.primary }, filledStyle]}
             />
-          ))}
-        </View>
+            {markers?.map((fraction, i) => (
+              <View
+                key={`${fraction}-${i}`}
+                pointerEvents="none"
+                style={[styles.marker, { left: `${fraction * 100}%` }]}
+              />
+            ))}
+            {/* M3 Expressive end stop indicator dot */}
+            <View
+              pointerEvents="none"
+              style={[styles.stopDot, { backgroundColor: colors.primary }]}
+            />
+          </View>
+        )}
+
+        {showWavy && markers && markers.length > 0 ? (
+          <View style={styles.markersOverlay} pointerEvents="none">
+            {markers.map((fraction, i) => (
+              <View
+                key={`${fraction}-${i}`}
+                style={[styles.marker, { left: `${fraction * 100}%` }]}
+              />
+            ))}
+          </View>
+        ) : null}
+
         {loopRange && (
           <View style={styles.loopOverlay} pointerEvents="none">
             {loopRange.end !== null && (
@@ -174,9 +229,15 @@ export function Seekbar({
             )}
           </View>
         )}
-        {/* thumb */}
+
+        {/* M3 Expressive vertical pill handle with dark halo gap */}
         <Animated.View
-          style={[styles.thumb, { backgroundColor: colors.primary }, thumbStyle]}
+          pointerEvents="none"
+          style={[
+            styles.thumb,
+            { backgroundColor: colors.primary },
+            thumbStyle,
+          ]}
         />
       </View>
     </GestureDetector>
@@ -184,26 +245,52 @@ export function Seekbar({
 }
 
 const TRACK_HEIGHT = 4;
-const THUMB_SIZE = 14;
+const HANDLE_W = 4;
+const HANDLE_H = 22;
+const HANDLE_INSET = 6;
 
 const styles = StyleSheet.create({
   hitArea: {
-    height: 28,
+    height: 32,
     justifyContent: 'center',
   },
   bubbleAnchor: {
     position: 'absolute',
-    bottom: 34,
+    bottom: 38,
+  },
+  wavyWrap: {
+    marginHorizontal: HANDLE_INSET,
+    justifyContent: 'center',
+  },
+  wavyHost: {
+    width: '100%',
+    height: 16,
   },
   track: {
     height: TRACK_HEIGHT,
     borderRadius: TRACK_HEIGHT / 2,
     overflow: 'hidden',
-    marginHorizontal: THUMB_SIZE / 2,
+    marginHorizontal: HANDLE_INSET,
   },
   filled: {
     height: TRACK_HEIGHT,
     borderRadius: TRACK_HEIGHT / 2,
+  },
+  stopDot: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    width: TRACK_HEIGHT,
+    height: TRACK_HEIGHT,
+    borderRadius: TRACK_HEIGHT / 2,
+  },
+  markersOverlay: {
+    position: 'absolute',
+    left: HANDLE_INSET,
+    right: HANDLE_INSET,
+    height: TRACK_HEIGHT,
+    top: '50%',
+    marginTop: -(TRACK_HEIGHT / 2),
   },
   marker: {
     position: 'absolute',
@@ -215,8 +302,8 @@ const styles = StyleSheet.create({
   loopOverlay: {
     position: 'absolute',
     top: '50%',
-    left: THUMB_SIZE / 2,
-    right: THUMB_SIZE / 2,
+    left: HANDLE_INSET,
+    right: HANDLE_INSET,
   },
   loopBand: {
     position: 'absolute',
@@ -235,11 +322,11 @@ const styles = StyleSheet.create({
   },
   thumb: {
     position: 'absolute',
-    width: THUMB_SIZE,
-    height: THUMB_SIZE,
-    borderRadius: THUMB_SIZE / 2,
-    marginLeft: -(THUMB_SIZE / 2),
+    width: HANDLE_W,
+    height: HANDLE_H,
+    borderRadius: HANDLE_W / 2,
+    marginLeft: -(HANDLE_W / 2),
     top: '50%',
-    marginTop: -(THUMB_SIZE / 2),
+    marginTop: -(HANDLE_H / 2),
   },
 });

@@ -23,15 +23,18 @@ export function Screen({
    */
   edges?: Edge[];
   /**
-   * Set on top-level tab screens so `Screen` drops the `left` safe-area edge
-   * when the left Navigation Rail is active (the rail consumes `insets.left`).
+   * Set on top-level tab screens so `Screen` drops `left` when the left
+   * Navigation Rail is active (the rail consumes `insets.left`) and drops
+   * `bottom` when the floating pill dock is active so content scrolls edge-to-edge
+   * behind it.
    */
   inTabShell?: boolean;
 }) {
   const { colors } = useTheme();
   const { navMode } = useLayout();
-  const effectiveEdges =
-    inTabShell && navMode === 'rail' ? edges.filter((e) => e !== 'left') : edges;
+  const effectiveEdges = inTabShell
+    ? edges.filter((e) => (navMode === 'rail' ? e !== 'left' : e !== 'bottom'))
+    : edges;
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>

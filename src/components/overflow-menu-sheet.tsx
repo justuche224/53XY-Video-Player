@@ -1,11 +1,9 @@
-import { Modal, Pressable, StyleSheet } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable, StyleSheet } from 'react-native';
 
 import { AppIcon, type AppIconName } from './app-icon';
 import { AppText } from './app-text';
-import { adaptiveSheetStyle } from './constrained-container';
+import { ExpressiveSheet } from './expressive-sheet';
 import { useTheme } from '@/theme/theme-provider';
-import { useLayout } from '@/theme/use-layout';
 
 export interface OverflowAction {
   icon: AppIconName;
@@ -26,58 +24,40 @@ export function OverflowMenuSheet({
   onClose: () => void;
 }) {
   const { colors, radius, spacing } = useTheme();
-  const { widthClass } = useLayout();
-  const insets = useSafeAreaInsets();
-
-  if (!visible) return null;
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
+    <ExpressiveSheet
+      visible={visible}
+      onDismiss={onClose}
+      contentStyle={{ paddingHorizontal: spacing.lg }}>
+      {actions.map((action) => (
         <Pressable
-          style={[
-            styles.sheet,
-            adaptiveSheetStyle(widthClass !== 'compact'),
+          key={action.label}
+          style={({ pressed }) => [
+            styles.row,
             {
-              backgroundColor: colors.surfaceContainerLow ?? colors.surface ?? '#1b1b1b',
-              borderTopLeftRadius: radius.xl,
-              borderTopRightRadius: radius.xl,
-              paddingTop: spacing.sm,
-              paddingBottom: spacing.sm + insets.bottom,
-              paddingHorizontal: spacing.lg,
+              gap: spacing.md,
+              paddingVertical: spacing.md,
+              paddingHorizontal: spacing.sm,
+              borderRadius: radius.md,
+              minHeight: 48,
+              backgroundColor: pressed ? (colors.surfaceContainerHigh ?? 'transparent') : 'transparent',
             },
           ]}
-          onPress={() => {}}>
-          {actions.map((action) => (
-            <Pressable
-              key={action.label}
-              style={({ pressed }) => [
-                styles.row,
-                {
-                  gap: spacing.md,
-                  paddingVertical: spacing.md,
-                  minHeight: 48,
-                  opacity: pressed ? 0.6 : 1,
-                },
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={action.label}
-              onPress={() => {
-                onClose();
-                requestAnimationFrame(action.onPress);
-              }}>
-              <AppIcon name={action.icon} size={22} color={colors.onSurface} />
-              <AppText variant="body">{action.label}</AppText>
-            </Pressable>
-          ))}
+          accessibilityRole="button"
+          accessibilityLabel={action.label}
+          onPress={() => {
+            onClose();
+            requestAnimationFrame(action.onPress);
+          }}>
+          <AppIcon name={action.icon} size={22} color={colors.onSurface} />
+          <AppText variant="body">{action.label}</AppText>
         </Pressable>
-      </Pressable>
-    </Modal>
+      ))}
+    </ExpressiveSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  sheet: { width: '100%' },
   row: { flexDirection: 'row', alignItems: 'center' },
 });

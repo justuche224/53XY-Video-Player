@@ -1,8 +1,10 @@
 // src/components/player/sleep-sheet.tsx
 import { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
+import { StyleSheet, View } from 'react-native';
 
+import { AppIcon } from '@/components/app-icon';
+import { AppText } from '@/components/app-text';
+import { ExpressiveSheet } from '@/components/expressive-sheet';
 import { PressableScale } from '@/components/pressable-scale';
 import { useTheme } from '@/theme/theme-provider';
 import {
@@ -23,7 +25,7 @@ interface SleepSheetProps {
 }
 
 export function SleepSheet({ active, remainingSec, onSet, onClose }: SleepSheetProps) {
-  const { colors, spacing, radius } = useTheme();
+  const { colors, spacing } = useTheme();
   const [customMinutes, setCustomMinutes] = useState(45);
 
   function pick(timer: SleepTimer | null) {
@@ -32,110 +34,70 @@ export function SleepSheet({ active, remainingSec, onSet, onClose }: SleepSheetP
   }
 
   const rowStyle = [styles.row, { paddingHorizontal: spacing.lg, paddingVertical: spacing.md }];
-  const labelColor = { color: colors.onSurface };
 
   return (
-    <Modal transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: colors.surface ?? '#1e1e1e',
-              borderRadius: radius.xl,
-              paddingTop: spacing.lg,
-              paddingBottom: spacing.xl,
-              marginHorizontal: spacing.md,
-            },
-          ]}>
-          <View style={[styles.handle, { backgroundColor: colors.outline ?? '#555' }]} />
-          <Text style={[styles.header, labelColor, { paddingHorizontal: spacing.lg, marginBottom: spacing.sm }]}>
-            Sleep timer
-          </Text>
+    <ExpressiveSheet visible onDismiss={onClose}>
+      <AppText variant="headline" style={{ paddingHorizontal: spacing.lg, marginBottom: spacing.sm }}>
+        Sleep timer
+      </AppText>
 
-          {active && (
-            <View style={rowStyle}>
-              <Text style={[styles.rowLabel, labelColor]}>
-                {active.kind === 'endOfVideo'
-                  ? 'Active — until end of video'
-                  : `Active — ${remainingSec != null ? formatTime(remainingSec) : ''} left`}
-              </Text>
-              <PressableScale onPress={() => pick(null)}>
-                <Text style={[styles.cancelLabel, { color: colors.primary }]}>Cancel timer</Text>
-              </PressableScale>
-            </View>
-          )}
-
-          <PressableScale onPress={() => pick({ kind: 'endOfVideo' })}>
-            <View style={rowStyle}>
-              <Text style={[styles.rowLabel, labelColor]}>End of video</Text>
-            </View>
+      {active && (
+        <View style={rowStyle}>
+          <AppText variant="body" color={colors.onSurface}>
+            {active.kind === 'endOfVideo'
+              ? 'Active — until end of video'
+              : `Active — ${remainingSec != null ? formatTime(remainingSec) : ''} left`}
+          </AppText>
+          <PressableScale onPress={() => pick(null)}>
+            <AppText variant="label" color={colors.primary}>Cancel timer</AppText>
           </PressableScale>
+        </View>
+      )}
 
-          {SLEEP_PRESETS_MIN.map((m) => (
-            <PressableScale key={m} onPress={() => pick(minutesTimer(m, Date.now()))}>
-              <View style={rowStyle}>
-                <Text style={[styles.rowLabel, labelColor]}>{m} minutes</Text>
-              </View>
-            </PressableScale>
-          ))}
+      <PressableScale onPress={() => pick({ kind: 'endOfVideo' })}>
+        <View style={rowStyle}>
+          <AppText variant="body" color={colors.onSurface}>End of video</AppText>
+        </View>
+      </PressableScale>
 
+      {SLEEP_PRESETS_MIN.map((m) => (
+        <PressableScale key={m} onPress={() => pick(minutesTimer(m, Date.now()))}>
           <View style={rowStyle}>
-            <View style={styles.stepper}>
-              <PressableScale
-                onPress={() => setCustomMinutes((m) => clampCustomMinutes(m - CUSTOM_STEP_MINUTES))}
-                style={styles.stepButton}>
-                <MaterialIcons name="remove" size={22} color={colors.onSurface} />
-              </PressableScale>
-              <Text style={[styles.rowLabel, labelColor, styles.stepValue]}>{customMinutes} min</Text>
-              <PressableScale
-                onPress={() => setCustomMinutes((m) => clampCustomMinutes(m + CUSTOM_STEP_MINUTES))}
-                style={styles.stepButton}>
-                <MaterialIcons name="add" size={22} color={colors.onSurface} />
-              </PressableScale>
-            </View>
-            <PressableScale onPress={() => pick(minutesTimer(customMinutes, Date.now()))}>
-              <Text style={[styles.cancelLabel, { color: colors.primary }]}>Start</Text>
-            </PressableScale>
+            <AppText variant="body" color={colors.onSurface}>{m} minutes</AppText>
           </View>
-        </Pressable>
-      </Pressable>
-    </Modal>
+        </PressableScale>
+      ))}
+
+      <View style={rowStyle}>
+        <View style={styles.stepper}>
+          <PressableScale
+            onPress={() => setCustomMinutes((m) => clampCustomMinutes(m - CUSTOM_STEP_MINUTES))}
+            style={styles.stepButton}>
+            <AppIcon name="remove_circle_outline" size={22} color={colors.onSurface} />
+          </PressableScale>
+          <AppText variant="title" color={colors.onSurface} style={styles.stepValue}>
+            {customMinutes} min
+          </AppText>
+          <PressableScale
+            onPress={() => setCustomMinutes((m) => clampCustomMinutes(m + CUSTOM_STEP_MINUTES))}
+            style={styles.stepButton}>
+            <AppIcon name="add_circle" size={22} color={colors.onSurface} />
+          </PressableScale>
+        </View>
+        <PressableScale onPress={() => pick(minutesTimer(customMinutes, Date.now()))}>
+          <AppText variant="label" color={colors.primary}>Start</AppText>
+        </PressableScale>
+      </View>
+    </ExpressiveSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    marginBottom: 24,
-  },
-  handle: {
-    alignSelf: 'center',
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    marginBottom: 12,
-  },
-  header: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-  },
-  rowLabel: {
-    fontSize: 15,
-    fontWeight: '500',
-  },
-  cancelLabel: {
-    fontSize: 14,
-    fontWeight: '700',
+    minHeight: 48,
   },
   stepper: {
     flexDirection: 'row',
@@ -143,13 +105,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   stepButton: {
-    width: 32,
-    height: 32,
+    width: 36,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stepValue: {
-    minWidth: 64,
+    minWidth: 68,
     textAlign: 'center',
   },
 });

@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { AppText } from './app-text';
-import { adaptiveSheetStyle } from './constrained-container';
+import { ExpressiveDialog } from './expressive-dialog';
+import { PillButton } from './pill-button';
 import { msToParts, partsToMs, type LengthUnit } from '@/library/filter-videos';
 import { useTheme } from '@/theme/theme-provider';
-import { useLayout } from '@/theme/use-layout';
 
 const UNITS: { key: LengthUnit; label: string }[] = [
   { key: 'sec', label: 'sec' },
@@ -25,7 +25,6 @@ export function CustomLengthDialog({
   onConfirm: (ms: number) => void;
 }) {
   const { colors, radius, spacing } = useTheme();
-  const { widthClass } = useLayout();
   const [text, setText] = useState('');
   const [unit, setUnit] = useState<LengthUnit>('min');
 
@@ -46,86 +45,73 @@ export function CustomLengthDialog({
   const valid = text.trim() !== '' && Number.isFinite(num) && num > 0;
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
-      <KeyboardAvoidingView style={styles.fill} behavior="padding">
-        <Pressable style={styles.backdrop} onPress={onCancel}>
-          <Pressable
-            style={[
-              styles.card,
-              adaptiveSheetStyle(widthClass !== 'compact', 420),
-              {
-                backgroundColor: colors.surfaceContainerHigh ?? colors.surface ?? '#1b1b1b',
-                borderRadius: radius.xl,
-                padding: spacing.lg,
-              },
-            ]}
-            onPress={() => {}}>
-            <AppText variant="headline" style={{ marginBottom: spacing.lg }}>
-              Custom length
-            </AppText>
-            <TextInput
-              value={text}
-              onChangeText={setText}
-              keyboardType="number-pad"
-              placeholder="0"
-              placeholderTextColor={colors.onSurfaceVariant ?? '#888'}
+    <ExpressiveDialog visible={visible} onDismiss={onCancel} avoidKeyboard>
+      <AppText variant="headline" style={{ marginBottom: spacing.lg }}>
+        Custom length
+      </AppText>
+      <TextInput
+        value={text}
+        onChangeText={setText}
+        keyboardType="number-pad"
+        placeholder="0"
+        placeholderTextColor={colors.onSurfaceVariant ?? '#888'}
+        style={[
+          styles.input,
+          { color: colors.onSurface, borderColor: colors.outline ?? '#555', borderRadius: radius.md },
+        ]}
+      />
+      <View style={styles.unitRow}>
+        {UNITS.map((u, idx) => {
+          const active = u.key === unit;
+          const isFirst = idx === 0;
+          const isLast = idx === UNITS.length - 1;
+          return (
+            <Pressable
+              key={u.key}
+              onPress={() => setUnit(u.key)}
               style={[
-                styles.input,
-                { color: colors.onSurface, borderColor: colors.outline ?? '#555', borderRadius: radius.md },
-              ]}
-            />
-            <View style={styles.unitRow}>
-              {UNITS.map((u) => {
-                const active = u.key === unit;
-                return (
-                  <Pressable
-                    key={u.key}
-                    onPress={() => setUnit(u.key)}
-                    style={[
-                      styles.unitChip,
-                      {
-                        borderRadius: radius.pill,
-                        backgroundColor: active
-                          ? colors.primary
-                          : (colors.surfaceContainerHighest ?? colors.surfaceVariant ?? '#222'),
-                      },
-                    ]}>
-                    <AppText variant="label" color={active ? (colors.onPrimary ?? '#fff') : colors.onSurface}>
-                      {u.label}
-                    </AppText>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <View style={styles.actions}>
-              <Pressable onPress={onCancel} style={styles.action}>
-                <AppText variant="label" color={colors.onSurfaceVariant ?? '#aaa'}>
-                  Cancel
-                </AppText>
-              </Pressable>
-              <Pressable
-                disabled={!valid}
-                onPress={() => onConfirm(partsToMs(num, unit))}
-                style={styles.action}>
-                <AppText variant="label" color={valid ? colors.primary : (colors.outline ?? '#555')}>
-                  Set
-                </AppText>
-              </Pressable>
-            </View>
-          </Pressable>
+                styles.unitChip,
+                {
+                  borderTopLeftRadius: active || isFirst ? radius.pill : radius.xs,
+                  borderBottomLeftRadius: active || isFirst ? radius.pill : radius.xs,
+                  borderTopRightRadius: active || isLast ? radius.pill : radius.xs,
+                  borderBottomRightRadius: active || isLast ? radius.pill : radius.xs,
+                  backgroundColor: active
+                    ? colors.primary
+                    : (colors.surfaceContainerHighest ?? colors.surfaceVariant ?? '#222'),
+                },
+              ]}>
+              <AppText variant="label" color={active ? (colors.onPrimary ?? '#fff') : colors.onSurface}>
+                {u.label}
+              </AppText>
+            </Pressable>
+          );
+        })}
+      </View>
+      <View style={styles.actions}>
+        <Pressable onPress={onCancel} style={styles.action}>
+          <AppText variant="label" color={colors.onSurfaceVariant ?? '#aaa'}>
+            Cancel
+          </AppText>
         </Pressable>
-      </KeyboardAvoidingView>
-    </Modal>
+        <View style={{ opacity: valid ? 1 : 0.4 }}>
+          <PillButton
+            label="Set"
+            onPress={() => {
+              if (valid) onConfirm(partsToMs(num, unit));
+            }}
+            tone="filled"
+          />
+        </View>
+      </View>
+    </ExpressiveDialog>
   );
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center', padding: 24 },
-  card: { width: '100%', maxWidth: 360 },
   input: { borderWidth: 1, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16 },
-  unitRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
-  unitChip: { paddingHorizontal: 16, paddingVertical: 8 },
-  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 20 },
-  action: { paddingHorizontal: 16, paddingVertical: 8 },
+  unitRow: { flexDirection: 'row', gap: 2, marginTop: 12 },
+  unitChip: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 10 },
+  actions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginTop: 20 },
+  action: { paddingHorizontal: 16, paddingVertical: 10 },
 });

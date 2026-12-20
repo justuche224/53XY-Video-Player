@@ -261,9 +261,11 @@ function PlayerSettingChips<T extends string | number>({
   return (
     <View style={{ padding: spacing.md, gap: spacing.sm }}>
       <AppText variant="body" style={{ color: colors.onSurface }}>{label}</AppText>
-      <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-        {options.map((option) => {
+      <View style={{ flexDirection: 'row', gap: 2 }}>
+        {options.map((option, index) => {
           const active = selected === option;
+          const isFirst = index === 0;
+          const isLast = index === options.length - 1;
           return (
             <Pressable
               key={option}
@@ -275,7 +277,10 @@ function PlayerSettingChips<T extends string | number>({
                 minHeight: 44,
                 alignItems: 'center',
                 justifyContent: 'center',
-                borderRadius: radius.pill,
+                borderTopLeftRadius: active || isFirst ? radius.pill : radius.xs,
+                borderBottomLeftRadius: active || isFirst ? radius.pill : radius.xs,
+                borderTopRightRadius: active || isLast ? radius.pill : radius.xs,
+                borderBottomRightRadius: active || isLast ? radius.pill : radius.xs,
                 backgroundColor: active
                   ? (colors.primary ?? '#90caf9')
                   : (colors.surfaceContainerHigh ?? colors.surfaceVariant ?? '#222'),

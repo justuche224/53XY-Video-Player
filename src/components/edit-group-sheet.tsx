@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StyleSheet, TextInput, View } from 'react-native';
 
 import { AppText } from './app-text';
+import { ExpressiveSheet } from './expressive-sheet';
 import { IconButton } from './icon-button';
-import { adaptiveSheetStyle } from './constrained-container';
+import { PillButton } from './pill-button';
 import { useTheme } from '@/theme/theme-provider';
-import { useLayout } from '@/theme/use-layout';
 
 export function EditGroupSheet({
   visible,
@@ -20,8 +19,6 @@ export function EditGroupSheet({
   onSubmit: (newName: string | null) => void;
 }) {
   const { colors, radius, spacing } = useTheme();
-  const { widthClass } = useLayout();
-  const insets = useSafeAreaInsets();
   const [name, setName] = useState(defaultName);
 
   useEffect(() => {
@@ -39,90 +36,52 @@ export function EditGroupSheet({
     onClose();
   };
 
-  if (!visible) return null;
-
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      {/*
-        A React Native Modal is its own Android window and does not inherit the
-        activity's `windowSoftInputMode="adjustResize"`, so this sheet would sit
-        under the keyboard its own input raises. Padding the bottom shrinks the
-        backdrop by the keyboard's height. Same fix as moment-note-sheet.tsx.
-      */}
-      <KeyboardAvoidingView style={styles.fill} behavior="padding">
-        <Pressable style={styles.backdrop} onPress={onClose}>
-          <Pressable
-            style={[
-              styles.sheet,
-              adaptiveSheetStyle(widthClass !== 'compact'),
-              {
-                backgroundColor: colors.surface ?? '#1b1b1b',
-                borderTopLeftRadius: radius.xl,
-                borderTopRightRadius: radius.xl,
-                padding: spacing.lg,
-                paddingBottom: spacing.lg + insets.bottom,
-              },
-            ]}
-            onPress={() => {}}>
-            <View style={styles.header}>
-              <AppText variant="headline" style={{ flex: 1 }}>Move to Group</AppText>
-              <IconButton name="close" accessibilityLabel="Close" onPress={onClose} />
-            </View>
-          
-            <AppText variant="body" style={{ color: colors.onSurfaceVariant, marginBottom: spacing.md }}>
-              Enter a custom group name for the selected videos.
-            </AppText>
+    <ExpressiveSheet
+      visible={visible}
+      onDismiss={onClose}
+      avoidKeyboard
+      contentStyle={{ paddingHorizontal: spacing.lg }}>
+      <View style={styles.header}>
+        <AppText variant="headline" style={{ flex: 1 }}>Move to Group</AppText>
+        <IconButton name="close" accessibilityLabel="Close" onPress={onClose} />
+      </View>
 
-            <TextInput
-              style={[
-                styles.input,
-                { color: colors.onSurface, borderColor: colors.outline, marginBottom: spacing.md },
-              ]}
-              placeholder="Custom Group Name..."
-              placeholderTextColor={colors.onSurfaceVariant}
-              value={name}
-              onChangeText={setName}
-              autoFocus
-              onSubmitEditing={handleSave}
-            />
-          
-            <View style={{ flexDirection: 'row', gap: spacing.md }}>
-              <Pressable
-                style={[styles.button, { flex: 1, backgroundColor: colors.surfaceVariant }]}
-                onPress={handleReset}>
-                <AppText variant="body" style={{ color: colors.onSurface, fontWeight: '600' }}>
-                  Reset to Default
-                </AppText>
-              </Pressable>
-              <Pressable
-                style={[styles.button, { flex: 1, backgroundColor: colors.primary }]}
-                onPress={handleSave}>
-                <AppText variant="body" style={{ color: colors.onPrimary, fontWeight: '700' }}>
-                  Save
-                </AppText>
-              </Pressable>
-            </View>
-          </Pressable>
-        </Pressable>
-      </KeyboardAvoidingView>
-    </Modal>
+      <AppText variant="body" style={{ color: colors.onSurfaceVariant, marginBottom: spacing.md }}>
+        Enter a custom group name for the selected videos.
+      </AppText>
+
+      <TextInput
+        style={[
+          styles.input,
+          {
+            color: colors.onSurface,
+            borderColor: colors.outline,
+            borderRadius: radius.md,
+            marginBottom: spacing.lg,
+          },
+        ]}
+        placeholder="Custom Group Name..."
+        placeholderTextColor={colors.onSurfaceVariant}
+        value={name}
+        onChangeText={setName}
+        autoFocus
+        onSubmitEditing={handleSave}
+      />
+
+      <View style={{ flexDirection: 'row', gap: spacing.sm, justifyContent: 'flex-end' }}>
+        <PillButton label="Reset to Default" onPress={handleReset} tone="tonal" />
+        <PillButton label="Save" onPress={handleSave} tone="filled" />
+      </View>
+    </ExpressiveSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  sheet: { width: '100%' },
   header: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
   input: {
     borderWidth: 1,
-    borderRadius: 8,
     padding: 12,
     fontSize: 16,
-  },
-  button: {
-    padding: 14,
-    borderRadius: 8,
-    alignItems: 'center',
   },
 });

@@ -2,6 +2,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useMemo, useState } from 'react';
 import { Alert, SectionList, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppBar } from '@/components/app-bar';
 import { AppIcon } from '@/components/app-icon';
@@ -23,6 +24,7 @@ import { useTheme } from '@/theme/theme-provider';
 export default function HistoryScreen() {
   const { colors, spacing } = useTheme();
   const { horizontalPadding } = useLayout();
+  const insets = useSafeAreaInsets();
   const tabBarClearance = useTabBarClearance();
   const db = useSQLiteContext();
   const router = useRouter();
@@ -122,7 +124,7 @@ export default function HistoryScreen() {
               </AppText>
             </View>
           }
-          contentContainerStyle={{ paddingBottom: spacing.xl + tabBarClearance }}
+          contentContainerStyle={{ paddingBottom: spacing.xl + tabBarClearance + insets.bottom }}
           bounces
           overScrollMode="always"
         />

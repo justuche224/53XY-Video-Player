@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ExpressiveLoader } from './expressive-loader';
 import { CLEAR, Gradient } from './gradient';
 import { IconButton } from './icon-button';
 import { SearchBar } from './search-bar';
@@ -103,7 +104,7 @@ export function HomeHeader({
             <>
               <Wordmark progress={progress} />
               {refreshing ? (
-                <ActivityIndicator size="small" color={ON_ARTWORK.secondary} />
+                <ExpressiveLoader size={22} color={ON_ARTWORK.primary} />
               ) : null}
               {inlineTabs ? (
                 <View style={styles.inlineTabsWrap}>

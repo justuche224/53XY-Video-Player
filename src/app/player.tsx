@@ -2036,6 +2036,7 @@ export default function PlayerScreen() {
                 <BottomBar
                   positionSec={positionSec}
                   durationSec={durationSec}
+                  playing={playing}
                   rate={rate}
                   onSeek={handleUserSeek}
                   onCycleRate={handleUserRate}

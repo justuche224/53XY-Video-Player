@@ -1,9 +1,9 @@
 // src/components/player/subtitle-search-sheet.tsx
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ExpressiveSheet } from '@/components/expressive-sheet';
 import { PressableScale } from '@/components/pressable-scale';
 import { SearchBar } from '@/components/search-bar';
 import { formatTime } from '@/player/format-time';
@@ -33,7 +33,6 @@ export function SubtitleSearchSheet({
   onClose,
 }: SubtitleSearchSheetProps) {
   const { colors, spacing, radius } = useTheme();
-  const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
   const listRef = useRef<ComponentRef<typeof FlashList<SubtitleSearchHit>>>(null);
 
@@ -156,70 +155,50 @@ export function SubtitleSearchSheet({
     query.trim().length > 0 ? `${hits.length} / ${cues.length}` : `${cues.length}`;
 
   return (
-    <Modal transparent visible={visible} animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={styles.fill}
-        // Android already resizes the window for the keyboard; adding padding
-        // on top double-shrinks the sheet and pushes the header off-screen in
-        // landscape.
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={styles.backdrop}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-          <View
-            style={[
-              styles.sheet,
-              {
-                backgroundColor: colors.surface ?? '#1e1e1e',
-                borderTopLeftRadius: radius.xl,
-                borderTopRightRadius: radius.xl,
-                paddingTop: spacing.md,
-                paddingBottom: Math.max(spacing.md, insets.bottom),
-              },
-            ]}>
-            <View style={[styles.handle, { backgroundColor: colors.outline ?? '#555' }]} />
+    <ExpressiveSheet
+      visible={visible}
+      onDismiss={onClose}
+      avoidKeyboard
+      fixedHeightFraction={0.72}>
+      <View
+        style={[
+          styles.headerRow,
+          { paddingHorizontal: spacing.lg, marginBottom: spacing.sm },
+        ]}>
+        <Text style={[styles.title, { color: colors.onSurface ?? '#fff' }]}>
+          Search dialogue
+        </Text>
+        <Text style={[styles.count, { color: colors.onSurfaceVariant ?? '#aaa' }]}>
+          {countLabel}
+        </Text>
+      </View>
 
-            <View
-              style={[
-                styles.headerRow,
-                { paddingHorizontal: spacing.lg, marginBottom: spacing.sm },
-              ]}>
-              <Text style={[styles.title, { color: colors.onSurface ?? '#fff' }]}>
-                Search dialogue
+      <View style={{ paddingHorizontal: spacing.lg, marginBottom: spacing.sm }}>
+        <SearchBar value={query} onChangeText={setQuery} onClose={onClose} />
+      </View>
+
+      <View style={styles.listContainer}>
+        <FlashList
+          ref={listRef}
+          data={hits}
+          keyExtractor={(item) => String(item.index)}
+          renderItem={renderItem}
+          extraData={activeIndex}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{
+            paddingHorizontal: spacing.md,
+            paddingBottom: spacing.md,
+          }}
+          ListEmptyComponent={
+            <View style={styles.empty}>
+              <Text style={[styles.emptyText, { color: colors.onSurfaceVariant ?? '#aaa' }]}>
+                {cues.length === 0 ? 'No subtitles loaded' : 'No matching dialogue'}
               </Text>
-              <Text style={[styles.count, { color: colors.onSurfaceVariant ?? '#aaa' }]}>
-                {countLabel}
-              </Text>
             </View>
-
-            <View style={{ paddingHorizontal: spacing.lg, marginBottom: spacing.sm }}>
-              <SearchBar value={query} onChangeText={setQuery} onClose={onClose} />
-            </View>
-
-            <View style={styles.listContainer}>
-              <FlashList
-                ref={listRef}
-                data={hits}
-                keyExtractor={(item) => String(item.index)}
-                renderItem={renderItem}
-                extraData={activeIndex}
-                keyboardShouldPersistTaps="handled"
-                contentContainerStyle={{
-                  paddingHorizontal: spacing.md,
-                  paddingBottom: spacing.md,
-                }}
-                ListEmptyComponent={
-                  <View style={styles.empty}>
-                    <Text style={[styles.emptyText, { color: colors.onSurfaceVariant ?? '#aaa' }]}>
-                      {cues.length === 0 ? 'No subtitles loaded' : 'No matching dialogue'}
-                    </Text>
-                  </View>
-                }
-              />
-            </View>
-          </View>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+          }
+        />
+      </View>
+    </ExpressiveSheet>
   );
 }
 

@@ -1,7 +1,16 @@
 // src/components/segmented-tabs.tsx
+import * as Haptics from 'expo-haptics';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 
 import { AppText } from './app-text';
+import { MOTION, resolveSpring } from '@/theme/motion';
 import { ON_ARTWORK } from '@/theme/resolve-theme';
 import { useTheme } from '@/theme/theme-provider';
 
@@ -9,6 +18,8 @@ const OPTIONS: { key: 'name' | 'folder'; label: string }[] = [
   { key: 'name', label: 'Videos' },
   { key: 'folder', label: 'Folders' },
 ];
+
+const PAD = 4;
 
 export function SegmentedTabs({
   value,
@@ -25,6 +36,20 @@ export function SegmentedTabs({
   tone?: 'surface' | 'artwork';
 }) {
   const { colors, radius } = useTheme();
+  const reducedMotion = useReducedMotion();
+  const [innerWidth, setInnerWidth] = useState(0);
+  const activeIdx = value === 'folder' ? 1 : 0;
+
+  const progress = useSharedValue(activeIdx);
+  useEffect(() => {
+    progress.value = withSpring(activeIdx, resolveSpring(MOTION.defaultSpatial, reducedMotion));
+  }, [activeIdx, progress, reducedMotion]);
+
+  const segWidth = innerWidth > 0 ? innerWidth / OPTIONS.length : 0;
+  const thumbStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: progress.value * segWidth }],
+  }));
+
   const onArtwork = tone === 'artwork';
   const container = onArtwork
     ? ON_ARTWORK.chip
@@ -32,30 +57,52 @@ export function SegmentedTabs({
   const inactive = onArtwork ? ON_ARTWORK.secondary : (colors.onSurfaceVariant ?? colors.onSurface);
 
   return (
-    <View style={[styles.row, { backgroundColor: container, borderRadius: radius.pill }]}>
-      {OPTIONS.map((o) => {
-        const active = o.key === value;
-        return (
-          <Pressable
-            key={o.key}
-            onPress={() => onChange(o.key)}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: active }}
+    <View style={[styles.outer, { backgroundColor: container, borderRadius: radius.pill }]}>
+      <View
+        style={styles.inner}
+        onLayout={(e) => setInnerWidth(e.nativeEvent.layout.width)}>
+        {segWidth > 0 ? (
+          <Animated.View
+            pointerEvents="none"
             style={[
-              styles.pill,
-              { borderRadius: radius.pill, backgroundColor: active ? colors.primary : 'transparent' },
-            ]}>
-            <AppText variant="label" color={active ? (colors.onPrimary ?? '#fff') : inactive}>
-              {o.label}
-            </AppText>
-          </Pressable>
-        );
-      })}
+              styles.thumb,
+              {
+                width: segWidth,
+                borderRadius: radius.pill,
+                backgroundColor: colors.primary,
+              },
+              thumbStyle,
+            ]}
+          />
+        ) : null}
+        {OPTIONS.map((o) => {
+          const active = o.key === value;
+          return (
+            <Pressable
+              key={o.key}
+              onPress={() => {
+                if (!active) {
+                  void Haptics.selectionAsync();
+                  onChange(o.key);
+                }
+              }}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              style={styles.pill}>
+              <AppText variant="label" color={active ? (colors.onPrimary ?? '#fff') : inactive}>
+                {o.label}
+              </AppText>
+            </Pressable>
+          );
+        })}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', padding: 4, alignSelf: 'flex-start' },
-  pill: { paddingHorizontal: 18, paddingVertical: 7 },
+  outer: { padding: PAD, alignSelf: 'flex-start' },
+  inner: { flexDirection: 'row', position: 'relative' },
+  thumb: { position: 'absolute', top: 0, bottom: 0, left: 0 },
+  pill: { minWidth: 88, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18, paddingVertical: 7 },
 });

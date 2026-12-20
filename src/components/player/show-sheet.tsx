@@ -1,9 +1,10 @@
 import type { JSX } from 'react';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { ExpressiveSheet } from '@/components/expressive-sheet';
 import { PressableScale } from '@/components/pressable-scale';
 import type { ShowPrefs, ShowPrefsPatch, TrackMemory } from '@/db/show-prefs-repo';
 import { SNACKBAR_MS } from '@/moments/moment-policy';
@@ -78,19 +79,11 @@ export function ShowSheet({
   }
 
   return (
-    <Modal transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable style={[
-          styles.sheet,
-          {
-            backgroundColor: colors.surface,
-            borderRadius: radius.xl,
-            marginHorizontal: spacing.md,
-            padding: spacing.lg,
-          },
-        ]}>
-          <View style={[styles.handle, { backgroundColor: colors.outline }]} />
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: spacing.sm }}>
+    <ExpressiveSheet
+      visible
+      onDismiss={onClose}
+      contentStyle={{ paddingHorizontal: spacing.lg, maxHeight: 520 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: spacing.sm }}>
             <Text accessibilityRole="header" style={[styles.header, labelColor]}>{showTitle}</Text>
             <Text style={labelColor}>Intro skip</Text>
             <View style={styles.chips}>
@@ -147,10 +140,8 @@ export function ShowSheet({
               onPress={onReset}>
               <Text style={[styles.actionLabel, actionColor]}>Reset all</Text>
             </PressableScale>
-          </ScrollView>
-        </Pressable>
-      </Pressable>
-    </Modal>
+      </ScrollView>
+    </ExpressiveSheet>
   );
 }
 

@@ -30,6 +30,7 @@ function nextRate(current: number): number {
 interface BottomBarProps {
   positionSec: number;
   durationSec: number;
+  playing?: boolean;
   rate: number;
   onSeek: (sec: number) => void;
   onCycleRate: (newRate: number) => void;
@@ -57,6 +58,7 @@ interface BottomBarProps {
 export function BottomBar({
   positionSec,
   durationSec,
+  playing,
   rate,
   onSeek,
   onCycleRate,
@@ -86,6 +88,7 @@ export function BottomBar({
       <Seekbar
         positionSec={positionSec}
         durationSec={durationSec}
+        playing={playing}
         onSeek={onSeek}
         previewFor={previewFor}
         momentNoteFor={momentNoteFor}

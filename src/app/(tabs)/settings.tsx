@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppBar } from '@/components/app-bar';
 import { AppIcon, type AppIconName } from '@/components/app-icon';
@@ -83,6 +84,7 @@ export default function SettingsScreen() {
   const router = useRouter();
   const { colors, spacing, radius } = useTheme();
   const { twoPaneSettings, horizontalPadding } = useLayout();
+  const insets = useSafeAreaInsets();
   const tabBarClearance = useTabBarClearance();
   const [activeSection, setActiveSection] = useState<SettingsSection>('appearance');
 
@@ -179,7 +181,7 @@ export default function SettingsScreen() {
       <ConstrainedContent flex>
         <AppBar title="Settings" />
         <ScrollView
-          contentContainerStyle={{ gap: spacing.lg, paddingBottom: spacing.xl + tabBarClearance }}
+          contentContainerStyle={{ gap: spacing.lg, paddingBottom: spacing.xl + tabBarClearance + insets.bottom }}
           bounces
           overScrollMode="always"
         >

@@ -4,17 +4,19 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState, useMemo } from 'react';
 import {
   Alert,
-  Modal,
   StyleSheet,
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppBar } from '@/components/app-bar';
 import { AppIcon } from '@/components/app-icon';
 import { AppText } from '@/components/app-text';
+import { ConstrainedContent } from '@/components/constrained-container';
+import { ExpressiveDialog } from '@/components/expressive-dialog';
 import { IconButton } from '@/components/icon-button';
-import { adaptiveSheetStyle, ConstrainedContent } from '@/components/constrained-container';
+import { PillButton } from '@/components/pill-button';
 import { Screen } from '@/components/screen';
 import { useTabBarClearance } from '@/components/tab-bar';
 import { useLayout } from '@/theme/use-layout';
@@ -36,7 +38,8 @@ export default function PlaylistsScreen() {
   const router = useRouter();
   const db = useSQLiteContext();
   const { colors, spacing, radius } = useTheme();
-  const { horizontalPadding, playlistColumns, widthClass } = useLayout();
+  const { horizontalPadding, playlistColumns } = useLayout();
+  const insets = useSafeAreaInsets();
   const tabBarClearance = useTabBarClearance();
   const { videos } = useLibraryData();
 
@@ -141,56 +144,43 @@ export default function PlaylistsScreen() {
               </AppText>
             </View>
           }
-          contentContainerStyle={{ paddingBottom: spacing.xl + tabBarClearance }}
+          contentContainerStyle={{ paddingBottom: spacing.xl + tabBarClearance + insets.bottom }}
         />
       </ConstrainedContent>
 
-      <Modal
-        transparent
+      <ExpressiveDialog
         visible={promptVisible}
-        animationType="fade"
-        onRequestClose={() => setPromptVisible(false)}>
-        <View style={[styles.modalOverlay, { backgroundColor: 'rgba(0,0,0,0.5)' }]}>
-          <View
-            style={[
-              styles.modalContent,
-              adaptiveSheetStyle(widthClass !== 'compact'),
-              { backgroundColor: colors.surfaceContainerHigh ?? colors.surface, borderRadius: radius.xl },
-            ]}>
-            <AppText variant="headline" style={{ marginBottom: spacing.lg }}>
-              New Playlist
+        onDismiss={() => setPromptVisible(false)}
+        avoidKeyboard>
+        <AppText variant="headline" style={{ marginBottom: spacing.lg }}>
+          New Playlist
+        </AppText>
+        <TextInput
+          style={[
+            styles.input,
+            {
+              color: colors.onSurface,
+              borderColor: colors.outline ?? colors.surfaceVariant,
+              borderWidth: 1,
+              borderRadius: radius.md,
+            },
+          ]}
+          placeholder="Enter a name"
+          placeholderTextColor={colors.onSurfaceVariant ?? '#888'}
+          value={newPlaylistName}
+          onChangeText={setNewPlaylistName}
+          autoFocus
+          onSubmitEditing={handleCreate}
+        />
+        <View style={styles.modalActions}>
+          <PressableScale onPress={() => setPromptVisible(false)} style={{ padding: 12 }}>
+            <AppText variant="label" color={colors.onSurfaceVariant ?? colors.onSurface}>
+              Cancel
             </AppText>
-            <TextInput
-              style={[
-                styles.input,
-                {
-                  color: colors.onSurface,
-                  borderColor: colors.outline ?? colors.surfaceVariant,
-                  borderWidth: 1,
-                  borderRadius: radius.md,
-                },
-              ]}
-              placeholder="Enter a name"
-              placeholderTextColor={colors.onSurfaceVariant ?? '#888'}
-              value={newPlaylistName}
-              onChangeText={setNewPlaylistName}
-              autoFocus
-            />
-            <View style={styles.modalActions}>
-              <PressableScale onPress={() => setPromptVisible(false)} style={{ padding: 12 }}>
-                <AppText variant="label" color={colors.onSurfaceVariant ?? colors.onSurface}>
-                  Cancel
-                </AppText>
-              </PressableScale>
-              <PressableScale onPress={handleCreate} style={{ padding: 12 }}>
-                <AppText variant="label" color={colors.primary}>
-                  Create
-                </AppText>
-              </PressableScale>
-            </View>
-          </View>
+          </PressableScale>
+          <PillButton label="Create" onPress={handleCreate} tone="filled" />
         </View>
-      </Modal>
+      </ExpressiveDialog>
     </Screen>
   );
 }
