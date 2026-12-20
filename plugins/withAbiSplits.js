@@ -21,10 +21,13 @@ const withAbiSplits = (config, { abis = ['arm64-v8a', 'armeabi-v7a'], universalA
     if (contents.includes('splits {')) return config;
 
     const include = abis.map((a) => `"${a}"`).join(', ');
+    // AGP refuses ABI splits when building an App Bundle (bundleRelease), so
+    // only enable them for APK tasks. AABs are split per-ABI by Play anyway.
+    // https://issuetracker.google.com/402800800
     const block = `
     splits {
         abi {
-            enable true
+            enable !gradle.startParameter.taskNames.any { it.toLowerCase().contains("bundle") }
             reset()
             include ${include}
             universalApk ${universalApk}
