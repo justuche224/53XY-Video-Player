@@ -1,16 +1,25 @@
 import type { JSX } from 'react';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { ClockFieldsDialog } from '@/components/clock-fields-dialog';
 import { ExpressiveSheet } from '@/components/expressive-sheet';
 import { PressableScale } from '@/components/pressable-scale';
 import type { ShowPrefs, ShowPrefsPatch, TrackMemory } from '@/db/show-prefs-repo';
 import { SNACKBAR_MS } from '@/moments/moment-policy';
 import { captureCreditsSec } from '@/player/credits';
 import { formatTime } from '@/player/format-time';
+import {
+  captureIntroLengthSec,
+  captureIntroStartSec,
+  introMarkLabel,
+  introTimesValid,
+  isValidIntroLength,
+} from '@/player/intro';
 import { SKIP_INTRO_OPTIONS } from '@/player/player-prefs';
+import { resolveIntroSec } from '@/player/show-prefs';
 import { isDisplayMode, modeLabel } from '@/player/zoom';
 import { useTheme } from '@/theme/theme-provider';
 import { usePlayerGestureRelations } from './player-gesture-relations';
@@ -37,7 +46,17 @@ export function ShowSheet({
   showTitle, prefs, globalIntroSec, capture, labels, onPatch, onReset, onClose,
 }: ShowSheetProps): JSX.Element {
   const { colors, spacing, radius } = useTheme();
+  // A dialog replaces the sheet while open, so two native windows never stack.
+  const [dialog, setDialog] = useState<'length' | 'times' | null>(null);
   const creditsSec = capture ? captureCreditsSec(capture.positionSec, capture.durationSec) : null;
+  const introStartCapture = capture ? captureIntroStartSec(capture.positionSec, capture.durationSec) : null;
+  const introLengthCapture = capture ? captureIntroLengthSec(capture.positionSec, prefs.introStartSec) : null;
+  const resolvedIntroSec = resolveIntroSec(globalIntroSec, prefs);
+  const customIntroSec = prefs.introSec !== null
+    && !(SKIP_INTRO_OPTIONS as readonly number[]).includes(prefs.introSec)
+    ? prefs.introSec
+    : null;
+  const introStartSec = prefs.introStartSec;
   const rows = [
     {
       field: 'rate',
@@ -78,70 +97,139 @@ export function ShowSheet({
     );
   }
 
+  function chip(key: string, label: string, selected: boolean, onPress: () => void) {
+    return (
+      <Pressable
+        key={key}
+        accessibilityRole="button"
+        accessibilityState={{ selected }}
+        onPress={onPress}
+        style={[
+          styles.chip,
+          { borderRadius: radius.pill, borderColor: selected ? colors.primary : colors.outline },
+        ]}>
+        <Text style={selected ? actionColor : labelColor}>{label}</Text>
+      </Pressable>
+    );
+  }
+
+  function captureButton(label: string, value: number | null, patch: (value: number) => ShowPrefsPatch) {
+    return (
+      <PressableScale
+        accessibilityRole="button"
+        disabled={value === null}
+        style={[styles.action, value === null && styles.disabled]}
+        onPress={() => {
+          if (value !== null) onPatch(patch(value));
+        }}>
+        <Text style={[styles.actionLabel, actionColor]}>{label}</Text>
+      </PressableScale>
+    );
+  }
+
   return (
-    <ExpressiveSheet
-      visible
-      onDismiss={onClose}
-      contentStyle={{ paddingHorizontal: spacing.lg, maxHeight: 520 }}>
-      <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ gap: spacing.sm }}>
-            <Text accessibilityRole="header" style={[styles.header, labelColor]}>{showTitle}</Text>
-            <Text style={labelColor}>Intro skip</Text>
-            <View style={styles.chips}>
-              {[null, ...SKIP_INTRO_OPTIONS].map((value) => (
-                <Pressable
-                  key={value ?? 'default'}
+    <>
+      <ClockFieldsDialog
+        visible={dialog === 'length'}
+        title="Intro length"
+        fields={[{ label: 'Intro length', initialSec: customIntroSec }]}
+        isValid={([sec]) => isValidIntroLength(sec)}
+        onCancel={() => setDialog(null)}
+        onConfirm={([sec]) => {
+          onPatch({ introSec: sec });
+          setDialog(null);
+        }}
+      />
+      <ClockFieldsDialog
+        visible={dialog === 'times'}
+        title="Intro times"
+        fields={[
+          { label: 'Starts at', initialSec: introStartSec },
+          { label: 'Ends at', initialSec: introStartSec === null ? null : introStartSec + resolvedIntroSec },
+        ]}
+        isValid={([start, end]) => introTimesValid(start, end)}
+        onCancel={() => setDialog(null)}
+        onConfirm={([start, end]) => {
+          onPatch({ introStartSec: start, introSec: end - start });
+          setDialog(null);
+        }}
+      />
+      <ExpressiveSheet
+        visible={dialog === null}
+        onDismiss={onClose}
+        contentStyle={{ paddingHorizontal: spacing.lg, maxHeight: 520 }}>
+        <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ gap: spacing.sm }}>
+              <Text accessibilityRole="header" style={[styles.header, labelColor]}>{showTitle}</Text>
+              <Text style={labelColor}>Intro skip</Text>
+              <View style={styles.chips}>
+                {[null, ...SKIP_INTRO_OPTIONS].map((value) => chip(
+                  String(value ?? 'default'),
+                  value === null ? `Default (${globalIntroSec}s)` : value === 0 ? 'Off' : String(value),
+                  prefs.introSec === value,
+                  () => onPatch({ introSec: value }),
+                ))}
+                {chip(
+                  'custom',
+                  customIntroSec === null ? 'Custom…' : formatTime(customIntroSec),
+                  customIntroSec !== null,
+                  () => setDialog('length'),
+                )}
+              </View>
+              {introStartSec === null ? (
+                <PressableScale
                   accessibilityRole="button"
-                  accessibilityState={{ selected: prefs.introSec === value }}
-                  onPress={() => onPatch({ introSec: value })}
-                  style={[
-                    styles.chip,
-                    {
-                      borderRadius: radius.pill,
-                      borderColor: prefs.introSec === value ? colors.primary : colors.outline,
-                    },
-                  ]}>
-                  <Text style={prefs.introSec === value ? actionColor : labelColor}>
-                    {value === null ? `Default (${globalIntroSec}s)` : value === 0 ? 'Off' : value}
+                  style={styles.action}
+                  onPress={() => setDialog('times')}>
+                  <Text style={[styles.actionLabel, actionColor]}>Set intro times</Text>
+                </PressableScale>
+              ) : (
+                <View style={styles.row}>
+                  <Text style={[styles.rowLabel, labelColor]}>
+                    {introMarkLabel(introStartSec, resolvedIntroSec)}
                   </Text>
-                </Pressable>
+                  <PressableScale
+                    accessibilityRole="button"
+                    accessibilityLabel="Edit intro times"
+                    style={styles.action}
+                    onPress={() => setDialog('times')}>
+                    <Text style={[styles.actionLabel, actionColor]}>Edit</Text>
+                  </PressableScale>
+                  {clearButton('Clear intro mark', { introStartSec: null })}
+                </View>
+              )}
+              {capture && (
+                <View style={styles.row}>
+                  {captureButton('Intro starts here', introStartCapture, (sec) => ({ introStartSec: sec }))}
+                  {captureButton('Intro ends here', introLengthCapture, (sec) => ({ introSec: sec }))}
+                </View>
+              )}
+              {capture && captureButton('Credits start here', creditsSec, (sec) => ({ creditsSec: sec }))}
+              {prefs.creditsSec !== null && (
+                <View style={styles.row}>
+                  <Text style={[styles.rowLabel, labelColor]}>
+                    {`Next episode starts ${formatTime(prefs.creditsSec)} before the end`}
+                  </Text>
+                  {clearButton('Clear credits', { creditsSec: null })}
+                </View>
+              )}
+              {rows.map(({ field, label, value }) => prefs[field] !== null && (
+                <View key={field} style={styles.row}>
+                  <View style={styles.rowLabel}>
+                    <Text style={labelColor}>{label}</Text>
+                    {value !== null && <Text style={{ color: colors.onSurfaceVariant }}>{value}</Text>}
+                  </View>
+                  {clearButton(`Clear ${label.toLowerCase()}`, { [field]: null })}
+                </View>
               ))}
-            </View>
-            {capture && (
               <PressableScale
                 accessibilityRole="button"
-                disabled={creditsSec === null}
-                style={[styles.action, creditsSec === null && styles.disabled]}
-                onPress={() => {
-                  if (creditsSec !== null) onPatch({ creditsSec });
-                }}>
-                <Text style={[styles.actionLabel, actionColor]}>Credits start here</Text>
+                style={styles.action}
+                onPress={onReset}>
+                <Text style={[styles.actionLabel, actionColor]}>Reset all</Text>
               </PressableScale>
-            )}
-            {prefs.creditsSec !== null && (
-              <View style={styles.row}>
-                <Text style={[styles.rowLabel, labelColor]}>
-                  {`Next episode starts ${formatTime(prefs.creditsSec)} before the end`}
-                </Text>
-                {clearButton('Clear credits', { creditsSec: null })}
-              </View>
-            )}
-            {rows.map(({ field, label, value }) => prefs[field] !== null && (
-              <View key={field} style={styles.row}>
-                <View style={styles.rowLabel}>
-                  <Text style={labelColor}>{label}</Text>
-                  {value !== null && <Text style={{ color: colors.onSurfaceVariant }}>{value}</Text>}
-                </View>
-                {clearButton(`Clear ${label.toLowerCase()}`, { [field]: null })}
-              </View>
-            ))}
-            <PressableScale
-              accessibilityRole="button"
-              style={styles.action}
-              onPress={onReset}>
-              <Text style={[styles.actionLabel, actionColor]}>Reset all</Text>
-            </PressableScale>
-      </ScrollView>
-    </ExpressiveSheet>
+        </ScrollView>
+      </ExpressiveSheet>
+    </>
   );
 }
 
