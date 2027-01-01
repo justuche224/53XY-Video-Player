@@ -59,7 +59,7 @@ Nobody was there to ask, so these were decided during the build. Each one can st
 
 ## Project
 
-- `android/` has to be regenerated before the next build. The library then turns with the phone, which is the December 15 landscape work.
+- The library now turns with the phone. That is the December 15 landscape work, which the earlier build had not picked up.
 - There is no lint step, because the repo has no ESLint config.
 - The README still describes v1.0.0.
 
