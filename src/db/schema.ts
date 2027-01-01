@@ -112,10 +112,9 @@ export const MIGRATIONS: Migration[] = [
   },
   {
     version: 11,
-    // No FOREIGN KEY to videos, and that omission is load-bearing. A scan that
-    // finds a file gone calls deleteVideosByIds; playlist_items and
-    // manual_groups cascade off videos and lose their rows, which is correct
-    // for them. A moment must outlive its file — that is the whole feature —
+    // No FOREIGN KEY to videos, and that omission is load-bearing. When a
+    // video row is finally deleted, playlist_items and manual_groups cascade
+    // off it and lose their rows, which is correct for them. A moment must outlive its file — that is the whole feature —
     // so it carries its own snapshot of everything a card renders instead.
     up: `
       CREATE TABLE IF NOT EXISTS moments (
@@ -175,6 +174,13 @@ export const MIGRATIONS: Migration[] = [
     // Where a show's intro starts, in seconds; NULL = not marked.
     up: `ALTER TABLE show_prefs ADD COLUMN intro_start_sec INTEGER;`,
   },
+  {
+    version: 17,
+    // When a scan first found the file gone; NULL = on the phone. Deleting the
+    // row instead used to take the watch history, playlist places and group
+    // with it, even if the file was only moved or downloaded again.
+    up: `ALTER TABLE videos ADD COLUMN missing_since INTEGER;`,
+  },
 ];
 
-export const LATEST_VERSION = 16;
+export const LATEST_VERSION = 17;

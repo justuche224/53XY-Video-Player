@@ -74,9 +74,10 @@ export async function getAllPlaylists(
 ): Promise<PlaylistRow[]> {
   const rows = await db.getAllAsync<DbPlaylistRow>(
     `SELECT p.id, p.name, p.created_at, p.updated_at,
-            COUNT(pi.id) AS item_count
+            COUNT(v.id) AS item_count
      FROM playlists p
      LEFT JOIN playlist_items pi ON pi.playlist_id = p.id
+     LEFT JOIN videos v ON v.id = pi.video_id AND v.missing_since IS NULL
      GROUP BY p.id
      ORDER BY p.updated_at DESC`,
   );

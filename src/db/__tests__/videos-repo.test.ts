@@ -1,38 +1,35 @@
-import type { SQLiteDatabase } from 'expo-sqlite';
-
 import type { LibraryVideo } from '@/library/types';
-import { upsertVideos } from '../videos-repo';
+import { reconcileLibrary } from '../reconcile-repo';
+import { getAllVideos } from '../videos-repo';
+import { openTestDb } from './real-db';
 
-describe('upsertVideos', () => {
+describe('saved videos', () => {
+  const video: LibraryVideo = {
+    id: 'v1',
+    uri: 'file:///Movies/episode.mkv',
+    filename: 'episode.mkv',
+    durationMs: null,
+    width: null,
+    height: null,
+    folder: '/Movies',
+    thumbUri: null,
+    createdAt: null,
+    modifiedAt: null,
+  };
+
   it('sets the first-seen timestamp on insert and preserves it on conflict', async () => {
-    const video: LibraryVideo = {
-      id: 'v1',
-      uri: 'file:///Movies/episode.mkv',
-      filename: 'episode.mkv',
-      durationMs: null,
-      width: null,
-      height: null,
-      folder: '/Movies',
-      thumbUri: null,
-      createdAt: null,
-      modifiedAt: null,
-    };
-    const runAsync = jest.fn<void, [string, unknown[]]>();
-    const db = {
-      runAsync,
-      async withTransactionAsync(task: () => Promise<void>) {
-        await task();
-      },
-    } as unknown as SQLiteDatabase;
+    const db = await openTestDb();
+    await reconcileLibrary(db, [video], 999);
+    expect(await getAllVideos(db)).toEqual([{ ...video, firstSeenAt: 999 }]);
 
-    await upsertVideos(db, [video], 999);
+    await reconcileLibrary(db, [{ ...video, modifiedAt: 5 }], 2_000);
+    expect(await getAllVideos(db)).toEqual([{ ...video, modifiedAt: 5, firstSeenAt: 999 }]);
+  });
 
-    expect(runAsync).toHaveBeenCalledTimes(1);
-    const [sql, params] = runAsync.mock.calls[0];
-    expect(sql).toMatch(/INSERT INTO videos\s*\([^)]*\bfirst_seen_at\b[^)]*\)/);
-    expect(params.at(-1)).toBe(999);
-    const updateClause = sql.split(/ON CONFLICT\s*\(id\)\s*DO UPDATE SET/i)[1];
-    expect(updateClause).toBeDefined();
-    expect(updateClause).not.toContain('first_seen_at');
+  it('leaves out files that are gone', async () => {
+    const db = await openTestDb();
+    await reconcileLibrary(db, [video], 999);
+    await reconcileLibrary(db, [], 1_000);
+    expect(await getAllVideos(db)).toEqual([]);
   });
 });

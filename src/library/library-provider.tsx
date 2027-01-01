@@ -9,10 +9,10 @@ import {
   type ReactNode,
 } from 'react';
 
-import { deleteVideosByIds, getAllVideos, upsertVideos } from '@/db/videos-repo';
-import { deleteProgressByIds } from '@/db/progress-repo';
+import { getAllVideos } from '@/db/videos-repo';
 import { getManualGroupsMap } from '@/db/manual-groups-repo';
 import { deletePreviewFramesByIds } from '@/db/preview-frames-repo';
+import { reconcileLibrary } from '@/db/reconcile-repo';
 import { scanVideos } from '@/media/media-scanner';
 import { deleteThumbnailsByIds } from '@/media/thumbnails';
 import { useMediaAccess } from '@/permissions/media-access-provider';
@@ -132,17 +132,10 @@ export function LibraryProvider({
       try {
         const scanned = await scanVideos();
         if (cancelled) return;
-        const scannedIds = new Set(scanned.map((v) => v.id));
-        const existing = await getAllVideos(db);
-        if (cancelled) return;
-        const removed = existing.filter((v) => !scannedIds.has(v.id)).map((v) => v.id);
-        await upsertVideos(db, scanned, Date.now());
-        if (removed.length) {
-          await deleteVideosByIds(db, removed);
-          await deleteProgressByIds(db, removed);
-          await deletePreviewFramesByIds(db, removed);
-          deleteThumbnailsByIds(removed);
-          // manual_groups cascades on delete
+        const { staleImageIds } = await reconcileLibrary(db, scanned, Date.now());
+        if (staleImageIds.length) {
+          await deletePreviewFramesByIds(db, staleImageIds);
+          deleteThumbnailsByIds(staleImageIds);
         }
         const [all, mg] = await Promise.all([getAllVideos(db), getManualGroupsMap(db)]);
         if (cancelled) return;

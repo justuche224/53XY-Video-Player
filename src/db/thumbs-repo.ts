@@ -28,7 +28,8 @@ const toState = (r: Omit<ThumbDbRow, 'id'>): ThumbState => ({
 
 export async function getThumbStates(db: SQLiteDatabase): Promise<Map<string, ThumbState>> {
   const rows = await db.getAllAsync<ThumbDbRow>(
-    'SELECT id, thumb_uri, thumb_version, thumb_attempts, thumb_time_ms FROM videos',
+    `SELECT id, thumb_uri, thumb_version, thumb_attempts, thumb_time_ms
+       FROM videos WHERE missing_since IS NULL`,
   );
   return new Map(rows.map((r) => [r.id, toState(r)]));
 }

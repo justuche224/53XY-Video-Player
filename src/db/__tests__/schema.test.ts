@@ -123,8 +123,14 @@ describe('schema migrations', () => {
   });
 
   it('migration 16 adds intro_start_sec to show_prefs', () => {
-    expect(LATEST_VERSION).toBe(16);
     const migration = MIGRATIONS.find((m) => m.version === 16);
     expect(migration?.up).toContain('ALTER TABLE show_prefs ADD COLUMN intro_start_sec INTEGER');
+  });
+
+  it('migration 17 adds missing_since, with every existing video present', () => {
+    expect(LATEST_VERSION).toBe(17);
+    const migration = MIGRATIONS.find((m) => m.version === 17);
+    expect(migration?.up).toContain('ALTER TABLE videos ADD COLUMN missing_since INTEGER');
+    expect(migration?.up).not.toMatch(/NOT NULL/);
   });
 });
