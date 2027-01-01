@@ -16,6 +16,9 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
+import { chapterMarks } from '@/chapters/chapter-marks';
+import type { Chapter } from '@/chapters/mkv-chapters';
+import { useChapters } from '@/chapters/use-chapters';
 import {
   EMBEDDED_SUBTITLE_OFF,
   getDisplayMode,
@@ -39,7 +42,9 @@ import {
   cycleMode, isDisplayMode, maxPinchScale, modeLabel, restingScale, snapZoom,
   type DisplayMode, type ZoomState,
 } from '@/player/zoom';
-import { introMarkFits, showRestingSkipIntro, skipIntroAction, subtitlesLifted } from '@/player/intro';
+import {
+  introMarkFits, resolveIntroMark, showRestingSkipIntro, skipIntroAction, subtitlesLifted,
+} from '@/player/intro';
 import { readResumeRewind } from '@/player/player-prefs';
 import { positionToStoreSec, resumeTargetMs, shouldResume, type ResumeGap } from '@/player/resume';
 import {
@@ -322,10 +327,13 @@ export default function PlayerScreen() {
   const [abLoop, setAbLoop] = useState<AbLoopState>({ kind: 'off' });
   const abLoopRef = useRef(abLoop);
   const [skipIntroDismissed, setSkipIntroDismissed] = useState(false);
+  const chapters = useChapters(uri);
+  const fileMarks = useMemo(() => chapterMarks(chapters, durationSec), [chapters, durationSec]);
+  const introMark = resolveIntroMark(fileMarks.intro, showPrefs.prefs.introStartSec, introSec);
   const introAction = skipIntroAction(
-    positionSec, durationSec, showPrefs.prefs.introStartSec, introSec, skipIntroDismissed,
+    positionSec, durationSec, introMark.startSec, introMark.lengthSec, skipIntroDismissed,
   );
-  const introMarked = introMarkFits(durationSec, showPrefs.prefs.introStartSec, introSec);
+  const introMarked = introMarkFits(durationSec, introMark.startSec, introMark.lengthSec);
 
   // ── Tracks state ─────────────────────────────────────────────────────────
   const [subtitleTracks, setSubtitleTracks] = useState<SubtitleTrack[]>([]);
@@ -448,6 +456,10 @@ export default function PlayerScreen() {
   const resumeGapRef = useRef<ResumeGap | null>(null);
   const creditsSecRef = useRef<number | null>(null);
   creditsSecRef.current = showKey !== null && loadedKey === showKey ? showPrefs.prefs.creditsSec : null;
+  // An episode's own credits chapter beats the show's mark. Only shows go on
+  // to a next episode from their credits, so a film's are left alone.
+  const episodeChaptersRef = useRef<Chapter[]>([]);
+  episodeChaptersRef.current = showKey !== null ? chapters : [];
   const [sleepTimer, setSleepTimer] = useState<SleepTimer | null>(null);
   const [sleepRemainingSec, setSleepRemainingSec] = useState<number | null>(null);
   const [sleepSheetVisible, setSleepSheetVisible] = useState(false);
@@ -819,7 +831,8 @@ export default function PlayerScreen() {
         }
 
         const duration = lastDurationSecRef.current;
-        const creditsSec = creditsSecRef.current;
+        const fileCreditsSec = chapterMarks(episodeChaptersRef.current, duration).creditsStartSec;
+        const creditsSec = fileCreditsSec !== null ? duration - fileCreditsSec : creditsSecRef.current;
         const mark = creditsMarkSec(duration, creditsSec);
         const openingSeek = openingSeekSecRef.current;
         if (mark !== null && openingSeek !== null && openingSeek >= mark) {
@@ -1580,8 +1593,8 @@ export default function PlayerScreen() {
     const action = skipIntroAction(
       lastPositionSecRef.current,
       lastDurationSecRef.current,
-      showPrefs.prefs.introStartSec,
-      introSec,
+      introMark.startSec,
+      introMark.lengthSec,
       skipIntroDismissed,
     );
     if (action === null) return;
@@ -1947,6 +1960,7 @@ export default function PlayerScreen() {
     const position = lastPositionSecRef.current;
     const duration = lastDurationSecRef.current;
     const candidate = showKey !== null && loadedKey === showKey &&
+      fileMarks.creditsStartSec === null &&
       shouldNudgeCredits(position, duration, showPrefs.prefs)
       ? captureCreditsSec(position, duration)
       : null;
@@ -2383,6 +2397,7 @@ export default function PlayerScreen() {
                 positionSec: lastPositionSecRef.current,
                 durationSec: lastDurationSecRef.current,
               }}
+              fileMarks={fileMarks}
               labels={{
                 audio: showPrefs.prefs.audio
                   ? matchTrack(audioTracks, showPrefs.prefs.audio)?.label || null

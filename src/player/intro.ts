@@ -1,3 +1,4 @@
+import type { ChapterMarks } from '@/chapters/chapter-marks';
 import { formatTime } from './format-time';
 import { MAX_INTRO_SEC, shouldShowSkipIntro } from './player-prefs';
 import { seekTarget } from './seek';
@@ -8,7 +9,21 @@ export function isValidIntroLength(sec: number | null): boolean {
   return sec !== null && Number.isInteger(sec) && sec >= 1 && sec <= MAX_INTRO_SEC;
 }
 
-/** A show's intro mark applies to this episode only when it ends inside it. */
+/**
+ * The intro to skip in this episode. Its own chapters are exact, so they beat
+ * the show's mark; a length of 0 is Skip Intro turned off, which beats both.
+ */
+export function resolveIntroMark(
+  fileIntro: ChapterMarks['intro'],
+  showStartSec: number | null,
+  lengthSec: number,
+): { startSec: number | null; lengthSec: number } {
+  return fileIntro !== null && lengthSec > 0
+    ? { startSec: fileIntro.startSec, lengthSec: fileIntro.endSec - fileIntro.startSec }
+    : { startSec: showStartSec, lengthSec };
+}
+
+/** An intro mark applies to this episode only when it ends inside it. */
 export function introMarkFits(durationSec: number, startSec: number | null, lengthSec: number): boolean {
   return startSec !== null
     && startSec >= 0
