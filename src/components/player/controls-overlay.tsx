@@ -1,5 +1,5 @@
 // src/components/player/controls-overlay.tsx
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -32,7 +32,7 @@ export function ControlsOverlay({ playing, visible, onAutoHide, children }: Cont
 
   // Auto-hide timer: runs only when visible AND playing.
   // Calls onAutoHide() so the parent updates its state (which then drives opacity via above effect).
-  useEffect(() => {
+  const restartTimer = useCallback(() => {
     if (timerRef.current !== null) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
@@ -43,13 +43,17 @@ export function ControlsOverlay({ playing, visible, onAutoHide, children }: Cont
         onAutoHide();
       }, HIDE_DELAY_MS);
     }
+  }, [visible, playing, onAutoHide]);
+
+  useEffect(() => {
+    restartTimer();
     return () => {
       if (timerRef.current !== null) {
         clearTimeout(timerRef.current);
         timerRef.current = null;
       }
     };
-  }, [visible, playing, onAutoHide]);
+  }, [restartTimer]);
 
   const animatedStyle = useAnimatedStyle(() => ({ opacity: opacity.value }));
 
@@ -58,8 +62,11 @@ export function ControlsOverlay({ playing, visible, onAutoHide, children }: Cont
   // buttons can't swallow taps meant for the gesture layer beneath.
   const mode = visible ? 'box-none' : 'none';
 
+  // A touch on any button bubbles up to here and starts the three seconds again.
+  // Without it the controls fade under a finger that is still stepping through the
+  // speeds, and the next tap only brings them back.
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents={mode}>
+    <View style={StyleSheet.absoluteFill} pointerEvents={mode} onTouchStart={restartTimer}>
       <Animated.View
         style={[
           StyleSheet.absoluteFill,
