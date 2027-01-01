@@ -101,6 +101,7 @@ import { ChromeButton } from '@/components/player/chrome-button';
 import { SystemVolume } from '@/native/system-volume';
 import { deviceLanguage, useSubtitles } from '@/subtitles/use-subtitles';
 import { useSubtitleStyle } from '@/subtitles/use-subtitle-style';
+import { EmbeddedSubtitleOverlay } from '@/components/player/embedded-subtitle-overlay';
 import { SubtitleOverlay } from '@/components/player/subtitle-overlay';
 import { SubtitleDelayBar } from '@/components/player/subtitle-delay-bar';
 import { SubtitleSearchSheet } from '@/components/player/subtitle-search-sheet';
@@ -2037,6 +2038,7 @@ export default function PlayerScreen() {
             contentFit={zoomState.kind === 'mode' && zoomState.mode === 'stretch' ? 'fill' : 'contain'}
             allowsPictureInPicture={canUsePiP}
             startsPictureInPictureAutomatically={autoEnterPiP}
+            hidesTextSubtitles
             onFirstFrameRender={transition.onFirstFrameRender}
             onPictureInPictureStart={() => setInPiP(true)}
             onPictureInPictureStop={() => setInPiP(false)}
@@ -2044,9 +2046,10 @@ export default function PlayerScreen() {
         )}
       </Animated.View>
 
-      {/* Layer 1.5: External-subtitle text — above the video, below all chrome,
-          and rendered outside the locked/unlocked split below so it stays
-          visible while the screen is locked. */}
+      {/* Layer 1.5: Subtitle text — above the video, below all chrome, and
+          rendered outside the locked/unlocked split below so it stays visible
+          while the screen is locked. Outside the zoomed layer too, so Crop
+          can't cut it off. A loaded file wins over a built-in track. */}
       {!inPiP && (
         <SubtitleOverlay
           text={subtitles.activeText}
@@ -2055,6 +2058,12 @@ export default function PlayerScreen() {
           lifted={subtitlesLifted(controlsVisible, locked, restingSkipIntro)}
         />
       )}
+      <EmbeddedSubtitleOverlay
+        player={player}
+        hidden={inPiP || subtitles.active !== null}
+        styleConfig={subtitleStyle.style}
+        lifted={subtitlesLifted(controlsVisible, locked, restingSkipIntro)}
+      />
 
       {!inPiP && (locked ? (
         /* Locked: hide all chrome and gestures; only show the unlock overlay */
