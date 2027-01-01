@@ -1,6 +1,6 @@
 # Gap list device checklist
 
-Run on a Galaxy phone on 2027-01-01 with the development build of `feat/builtin-subs-chapters-history`, over adb, using made-up 16-minute test episodes plus a few real files. Everything passed except the one box that needs a person: unplugging headphones or turning Bluetooth off.
+Run on a Galaxy phone on 2027-01-01 with the development build of `feat/builtin-subs-chapters-history`, over adb, using made-up 16-minute test episodes plus a few real files. Everything passed. The owner checked the last box, headphones or Bluetooth, by hand.
 
 ## What the phone check found
 
@@ -88,7 +88,7 @@ This deletes the real files.
 
 ## Small fixes
 
-- [ ] Unplug headphones, or turn Bluetooth off, while playing: it pauses.
+- [x] Unplug headphones, or turn Bluetooth off, while playing: it pauses.
 - [x] The speed button goes 1 → 1.25 → 1.5 → 1.75 → 2 → 0.5.
 - [x] A Moment's picture is the frame that was on screen when you tapped.
 - [x] Open a half-watched video and leave at once: its position is kept.
