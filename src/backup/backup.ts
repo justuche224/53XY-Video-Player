@@ -3,7 +3,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { collectBackup, restoreBackup, type RestoreResult } from '@/db/backup-repo';
 import { getSetting, setSetting } from '@/db/settings-repo';
 import type { Backup } from './format';
-import { readBackupFile, writeBackupFile } from './storage';
+import { readBackupFile, writeBackupFile, type BackupFile } from './storage';
 
 export const BACKUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
@@ -19,34 +19,68 @@ export async function getInstallId(db: SQLiteDatabase): Promise<string> {
   return row!.id;
 }
 
-async function save(db: SQLiteDatabase, backup: Backup): Promise<void> {
-  writeBackupFile(backup);
-  await setSetting(db, LAST_BACKUP_KEY, String(backup.createdAt));
+async function lastBackupAt(db: SQLiteDatabase): Promise<number> {
+  return Number(await getSetting(db, LAST_BACKUP_KEY)) || 0;
 }
 
-export async function backUpNow(db: SQLiteDatabase, nowMs: number): Promise<Backup> {
-  const backup = await collectBackup(db, await getInstallId(db), nowMs);
+async function save(db: SQLiteDatabase, backup: Backup): Promise<void> {
+  const before = await lastBackupAt(db);
+  // Noted first: killed in between, the file must not look newer than the library.
+  await setSetting(db, LAST_BACKUP_KEY, String(backup.createdAt));
+  try {
+    writeBackupFile(backup);
+  } catch (error) {
+    await setSetting(db, LAST_BACKUP_KEY, String(before));
+    throw error;
+  }
+}
+
+/**
+ * Android backs app data up by itself, and after a reinstall it can put back a
+ * copy of this database that is older than the file. What happened in between
+ * is only in the file then, so the library takes it back before replacing it.
+ */
+async function catchUp(
+  db: SQLiteDatabase,
+  file: BackupFile,
+  installId: string,
+  nowMs: number,
+): Promise<boolean> {
+  if (file.kind !== 'found' || file.backup.installId !== installId) return false;
+  if (file.backup.createdAt <= (await lastBackupAt(db))) return false;
+  await restoreBackup(db, file.backup, nowMs);
+  return true;
+}
+
+export async function backUpNow(
+  db: SQLiteDatabase,
+  nowMs: number,
+): Promise<{ backup: Backup; caughtUp: boolean }> {
+  const installId = await getInstallId(db);
+  const caughtUp = await catchUp(db, readBackupFile(), installId, nowMs);
+  const backup = await collectBackup(db, installId, nowMs);
   await save(db, backup);
-  return backup;
+  return { backup, caughtUp };
 }
 
 /**
  * The daily backup. Only ever replaces a file this installation wrote: right
  * after a reinstall the library is empty and the file is the only copy of
  * everything, so it waits there until the user restores or replaces it.
+ * True when the library changed because it had to catch up first.
  */
-export async function backUpIfDue(db: SQLiteDatabase, nowMs: number): Promise<void> {
-  const last = Number(await getSetting(db, LAST_BACKUP_KEY)) || 0;
-  if (nowMs - last < BACKUP_INTERVAL_MS) return;
+export async function backUpIfDue(db: SQLiteDatabase, nowMs: number): Promise<boolean> {
+  if (nowMs - (await lastBackupAt(db)) < BACKUP_INTERVAL_MS) return false;
 
   const installId = await getInstallId(db);
   const file = readBackupFile();
-  if (file.kind === 'unreadable') return;
-  if (file.kind === 'found' && file.backup.installId !== installId) return;
+  if (file.kind === 'unreadable') return false;
+  if (file.kind === 'found' && file.backup.installId !== installId) return false;
 
+  const caughtUp = await catchUp(db, file, installId, nowMs);
   const backup = await collectBackup(db, installId, nowMs);
-  if (backup.videos.length + backup.playlists.length + backup.shows.length === 0) return;
-  await save(db, backup);
+  if (backup.videos.length + backup.playlists.length + backup.shows.length > 0) await save(db, backup);
+  return caughtUp;
 }
 
 export async function restoreFromFile(db: SQLiteDatabase, nowMs: number): Promise<RestoreResult> {

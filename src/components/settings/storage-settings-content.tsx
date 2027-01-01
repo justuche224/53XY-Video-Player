@@ -37,14 +37,18 @@ export function StorageSettingsContent() {
   useFocusEffect(
     useCallback(() => {
       if (!allFilesAccess) return;
-      setFile(readBackupFile());
       getInstallId(db)
-        .then(setInstallId)
+        .then((id) => {
+          setInstallId(id);
+          setFile(readBackupFile());
+        })
         .catch((error) => console.warn('[backup] could not read the install id:', error));
     }, [db, allFilesAccess]),
   );
 
   const fromHere = file.kind === 'found' && file.backup.installId === installId;
+  // The daily backup never replaces a file this install did not write (see backUpIfDue).
+  const paused = file.kind !== 'none' && !fromHere;
 
   const busyRef = useRef(false);
   const run = async (work: () => Promise<string>, failure: string) => {
@@ -63,13 +67,14 @@ export function StorageSettingsContent() {
 
   const backUp = () =>
     run(async () => {
-      const backup = await backUpNow(db, Date.now());
+      const { backup, caughtUp } = await backUpNow(db, Date.now());
+      if (caughtUp) reload();
       return `Backed up ${videoCount(backup.videos.length)}`;
     }, 'Could not back up');
 
   const onBackUp = () => {
     // Anything this install did not write may be the only copy of something.
-    if (file.kind === 'none' || fromHere) {
+    if (!paused) {
       void backUp();
       return;
     }
@@ -120,7 +125,11 @@ export function StorageSettingsContent() {
         )}
         <ListItem
           title="Back up now"
-          subtitle="Watch history, playlists, groups and show settings. Also runs once a day."
+          subtitle={`Watch history, playlists, groups and show settings. ${
+            paused
+              ? 'Daily backups are paused until you restore or replace the one above.'
+              : 'Also runs once a day.'
+          }`}
           onPress={allFilesAccess ? onBackUp : undefined}
         />
         <ListItem

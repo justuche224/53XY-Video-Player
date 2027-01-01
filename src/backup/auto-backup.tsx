@@ -15,16 +15,20 @@ const SETTLE_MS = 5_000;
  */
 export function AutoBackup() {
   const db = useSQLiteContext();
-  const { status, refreshing } = useLibraryData();
+  const { status, refreshing, reload } = useLibraryData();
   const { allFilesAccess } = useMediaAccess();
   const ready = allFilesAccess && status === 'ready' && !refreshing;
 
   useEffect(() => {
     if (!ready) return;
     const run = () => {
-      backUpIfDue(db, Date.now()).catch((error) => {
-        console.warn('[backup] automatic backup failed:', error);
-      });
+      backUpIfDue(db, Date.now())
+        .then((caughtUp) => {
+          if (caughtUp) reload();
+        })
+        .catch((error) => {
+          console.warn('[backup] automatic backup failed:', error);
+        });
     };
     const timer = setTimeout(run, SETTLE_MS);
     const subscription = AppState.addEventListener('change', (state) => {
@@ -34,7 +38,7 @@ export function AutoBackup() {
       clearTimeout(timer);
       subscription.remove();
     };
-  }, [db, ready]);
+  }, [db, ready, reload]);
 
   return null;
 }
