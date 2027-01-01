@@ -2,7 +2,12 @@ import type { ReactNode } from 'react';
 import { useCallback, useMemo, useRef } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+  type AnimatedStyle,
+} from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { usePlayerGestureRelations } from './player-gesture-relations';
@@ -25,7 +30,7 @@ export function PlayerPressableScale({
   onPress?: () => void;
   disabled?: boolean;
   children: ReactNode;
-  style?: StyleProp<ViewStyle>;
+  style?: StyleProp<AnimatedStyle<ViewStyle>>;
   /** Spoken name for an icon-only button. When given, the chip is exposed to
    *  assistive tech as one button with this label. */
   accessibilityLabel?: string;

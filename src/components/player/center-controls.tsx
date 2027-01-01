@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import Animated, {
+import {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -10,13 +10,12 @@ import Animated, {
 
 import { MOTION, resolveSpring } from '@/theme/motion';
 import { ChromeButton } from './chrome-button';
+import { PlayerPressableScale } from './player-pressable-scale';
 
 const PLAY_SIZE = 72;
 const SIDE_SIZE = 52;
 const PLAY_RADIUS_PAUSED = PLAY_SIZE / 2; // circle at rest
 const PLAY_RADIUS_PLAYING = 22; // M3 Expressive squircle while playing
-
-const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 interface CenterControlsProps {
   playing: boolean;
@@ -41,7 +40,6 @@ export function CenterControls({
   const springConfig = resolveSpring(MOTION.fastSpatial, reducedMotion);
 
   const playRadius = useSharedValue(playing ? PLAY_RADIUS_PLAYING : PLAY_RADIUS_PAUSED);
-  const pressed = useSharedValue(0);
 
   useEffect(() => {
     playRadius.value = withSpring(
@@ -50,10 +48,7 @@ export function CenterControls({
     );
   }, [playing, playRadius, springConfig]);
 
-  const playButtonStyle = useAnimatedStyle(() => ({
-    borderRadius: playRadius.value,
-    transform: [{ scale: 1 - pressed.value * 0.06 }],
-  }));
+  const playButtonStyle = useAnimatedStyle(() => ({ borderRadius: playRadius.value }));
 
   return (
     <View style={styles.row} pointerEvents="box-none">
@@ -66,20 +61,14 @@ export function CenterControls({
         <View style={styles.sideSpacer} pointerEvents="none" />
       )}
 
-      {/* Play / Pause — M3 Expressive circle ↔ squircle morph */}
-      <AnimatedPressable
+      {/* Play / Pause — M3 Expressive circle ↔ squircle morph. Not a plain
+          Pressable: its taps would also reach the video and hide the controls. */}
+      <PlayerPressableScale
         onPress={onToggle}
-        onPressIn={() => {
-          pressed.value = withSpring(1, springConfig);
-        }}
-        onPressOut={() => {
-          pressed.value = withSpring(0, springConfig);
-        }}
-        accessibilityRole="button"
         accessibilityLabel={playing ? 'Pause' : isEnded ? 'Replay' : 'Play'}
         style={[styles.playButton, playButtonStyle]}>
         <MaterialIcons name={playing ? 'pause' : isEnded ? 'replay' : 'play-arrow'} size={44} color="#fff" />
-      </AnimatedPressable>
+      </PlayerPressableScale>
 
       {/* Next button — hidden when slot not filled */}
       {onNext !== undefined ? (
