@@ -68,7 +68,7 @@ export function planReconcile(
     const parkedId = parkedIds.get(video.id);
     if (scannedIds.has(video.id) && parkedId === undefined) continue;
     if (parkedId === undefined && video.missingSince === null) missing.push(video.id);
-    const to = bestMatch(video, newcomers.get(nameKey(video)) ?? []);
+    const to = findSameFile(video, newcomers.get(nameKey(video)) ?? []);
     if (to) relink.push({ from: parkedId ?? video.id, to });
   }
 
@@ -97,14 +97,23 @@ function changed(a: LibraryVideo, b: LibraryVideo): boolean {
   );
 }
 
-function bestMatch(gone: LibraryVideo, candidates: LibraryVideo[]): LibraryVideo | null {
-  let best: { video: LibraryVideo; sameFolder: boolean; drift: number } | null = null;
+/**
+ * The candidate that is the same video file as `file`, by name and length.
+ * Prefers the same folder, then the closest length, then the earlier candidate.
+ */
+export function findSameFile<T extends LibraryVideo>(
+  file: Pick<LibraryVideo, 'filename' | 'folder' | 'durationMs'>,
+  candidates: T[],
+): T | null {
+  const key = nameKey(file);
+  let best: { video: T; sameFolder: boolean; drift: number } | null = null;
   for (const video of candidates) {
-    const sameFolder = video.folder === gone.folder;
-    const known = gone.durationMs !== null && video.durationMs !== null;
+    if (nameKey(video) !== key) continue;
+    const sameFolder = video.folder === file.folder;
+    const measured = file.durationMs !== null && video.durationMs !== null;
     // Without both lengths only an identical path is convincing.
-    if (!known && !sameFolder) continue;
-    const drift = known ? Math.abs(gone.durationMs! - video.durationMs!) : 0;
+    if (!measured && !sameFolder) continue;
+    const drift = measured ? Math.abs(file.durationMs! - video.durationMs!) : 0;
     if (drift > (sameFolder ? SAME_FOLDER_TOLERANCE_MS : OTHER_FOLDER_TOLERANCE_MS)) continue;
     const better =
       best === null ||
