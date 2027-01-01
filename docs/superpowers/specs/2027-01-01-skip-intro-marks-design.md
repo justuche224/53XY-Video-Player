@@ -127,13 +127,14 @@ The intro section has three parts:
   length alone. When no start exists, the row is replaced by a `Set intro times`
   action, so the group screen (which has no `capture`) can still set a mark.
 
-**Intro times dialog:** two fields, `Starts at` and `Ends at`, typed as `m:ss`
-(plain seconds and `h:mm:ss` are accepted too). It is prefilled from the current
-mark. Saving patches `{ introStartSec: start, introSec: end - start }`. Set is
+**Intro times dialog:** two fields, `Starts at` and `Ends at`, each entered as
+minutes and seconds in two number boxes (Android's number keypad has no colon,
+so a single `m:ss` box would mean switching keyboards). It is prefilled from the
+current mark. Saving patches `{ introStartSec: start, introSec: end - start }`. Set is
 disabled unless both parse, `end > start`, and `end - start <= 600`.
 
-**Length dialog:** one field, `Intro length`, typed as `m:ss` (or seconds), from 1
-to 600 seconds.
+**Length dialog:** one field, `Intro length`, entered the same way, from 1 to 600
+seconds.
 
 Only one of the sheet and a dialog is open at a time. Opening a dialog hides the
 sheet, and closing or saving the dialog brings the sheet back, so two Compose
@@ -150,16 +151,16 @@ back to 85. `SkipIntroSec` becomes `number`.
 
 ### Shared pieces
 
-- `parseClock(text): number | null` parses `ss`, `m:ss` and `h:mm:ss` into whole
-  seconds. It lives in `src/player/format-time.ts` next to `formatTime`, which is
-  reused for output.
+- `clockPartsToSec(minutes, seconds)` and `secToClockParts(sec)` convert between
+  the two boxes and whole seconds. They live in `src/player/format-time.ts` next to
+  `formatTime`, which is reused for output.
 - One dialog component, `ClockFieldsDialog`, takes a title, one or two labelled
   fields, a validator and a confirm callback, and backs both dialogs. It is built
   on `ExpressiveDialog` with the same actions style as `CustomLengthDialog`.
 
 ## Testing
 
-- Unit: `parseClock`, `parseSkipIntroSec` (custom values, bounds),
+- Unit: the clock-part conversions, `parseSkipIntroSec` (custom values, bounds),
   `skipIntroAction` (marked window edges, a mark that doesn't fit, the unmarked
   fallback, length 0, dismissed), repo read and patch of `intro_start_sec`,
   migration v16.
