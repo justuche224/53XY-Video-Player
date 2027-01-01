@@ -474,6 +474,10 @@ export default function PlayerScreen() {
   // video. Kept in sync by the resume effect below.
   const currentVideoIdRef = useRef<string>(videoId);
   const skipFlushForRef = useRef<string | null>(null);
+  // The video whose saved position has been looked up. Until then the cached
+  // position is a placeholder 0, and storing it would wipe the real one: a
+  // quick in-and-out used to restart the video from the beginning.
+  const progressReadyForRef = useRef<string | null>(null);
   // Latest position/duration (seconds), cached from timeUpdate/seek so a flush
   // never has to read the player — which may already be released on unmount.
   const lastPositionSecRef = useRef<number>(0);
@@ -493,6 +497,7 @@ export default function PlayerScreen() {
   // cleanup after expo-video has released the shared player object.
   const flushProgress = useCallback(() => {
     if (!canPersistRef.current || skipFlushForRef.current === currentVideoIdRef.current) return;
+    if (progressReadyForRef.current !== currentVideoIdRef.current) return;
     const positionMs = positionToStoreSec(lastPositionSecRef.current, resumeGapRef.current) * 1000;
     const durationMs = lastDurationSecRef.current > 0 ? lastDurationSecRef.current * 1000 : null;
     upsertProgress(
@@ -533,6 +538,7 @@ export default function PlayerScreen() {
     // the first timeUpdate doesn't flush stale values under the new video id.
     lastPositionSecRef.current = 0;
     lastDurationSecRef.current = 0;
+    progressReadyForRef.current = null;
 
     // Start playback immediately — do NOT wait on the DB. Gating play() behind
     // getProgressMap (serialized on the SQLite connection) was the main cause of
@@ -554,6 +560,7 @@ export default function PlayerScreen() {
       openingSeekSecRef.current = startAtMs / 1000;
       lastPositionSecRef.current = startAtMs / 1000;
       resumeGapRef.current = null;
+      progressReadyForRef.current = videoId;
       setResumeCheckedPlayer(player);
       honoredStartForRef.current = videoId;
       router.setParams({ startMs: '' });
@@ -561,6 +568,7 @@ export default function PlayerScreen() {
     }
 
     if (!canPersistRef.current) {
+      progressReadyForRef.current = videoId;
       setResumeCheckedPlayer(player);
       return;
     }
@@ -591,7 +599,10 @@ export default function PlayerScreen() {
       } catch {
         // Progress lookup failed — playback already started; nothing to resume.
       } finally {
-        if (!cancelled) setResumeCheckedPlayer(player);
+        if (!cancelled) {
+          progressReadyForRef.current = videoId;
+          setResumeCheckedPlayer(player);
+        }
       }
     })();
     return () => {
@@ -816,6 +827,7 @@ export default function PlayerScreen() {
         }
 
         if (!player.playing || !canPersistRef.current) return;
+        if (progressReadyForRef.current !== currentVideoIdRef.current) return;
         const nowMs = Date.now();
         if (shouldWrite(lastWriteRef.current, nowMs)) {
           const positionMs = positionToStoreSec(payload.currentTime, resumeGapRef.current) * 1000;
@@ -912,8 +924,9 @@ export default function PlayerScreen() {
   const updateMomentNote = useUpdateMomentNote();
   const migrateMoments = useMigrateMoments();
 
-  // Position comes from the cached ref, never player.currentTime: expo-video
-  // can have released the shared object, and reading through it throws.
+  // The live clock, not the cached position: that one is up to a second old,
+  // enough to save a different shot from the one on screen. The cache is only
+  // the fallback for a player released under us, where reading throws.
   //
   // `exact: true` decodes forward from the preceding keyframe and can take
   // seconds on a large 4K HEVC file. captureInFlightRef guards against a
@@ -926,6 +939,10 @@ export default function PlayerScreen() {
     if (!video) return;
 
     captureInFlightRef.current = true;
+    let positionNowSec = lastPositionSecRef.current;
+    ignoreIfReleased(() => {
+      if (Number.isFinite(player.currentTime)) positionNowSec = player.currentTime;
+    }, 'captureMoment');
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     try {
       const moment = await captureMoment({
@@ -936,7 +953,7 @@ export default function PlayerScreen() {
           folder: video.folder,
           durationMs: video.durationMs,
         },
-        positionMs: Math.round(lastPositionSecRef.current * 1000),
+        positionMs: Math.round(positionNowSec * 1000),
         // External sidecar cues come from our own parser; embedded cues come
         // from ExoPlayer via the patched subtitleCueChange event. Only one can
         // be active at a time, so first non-empty wins.
@@ -967,7 +984,7 @@ export default function PlayerScreen() {
     } finally {
       captureInFlightRef.current = false;
     }
-  }, [isExternal, captureMoment, videoId, subtitles.activeText, showToast, db]);
+  }, [isExternal, captureMoment, videoId, player, subtitles.activeText, showToast, db]);
 
   const handleSaveNote = useCallback(
     (note: string) => {

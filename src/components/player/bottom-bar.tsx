@@ -6,13 +6,11 @@ import type { DisplayMode } from '@/player/zoom';
 
 import { Seekbar } from './seekbar';
 import { formatTime } from '@/player/format-time';
+import { nextRate } from '@/player/speed';
 import { ON_ARTWORK } from '@/theme/resolve-theme';
 import { useTheme } from '@/theme/theme-provider';
 import { ChromeButton } from './chrome-button';
 import { PlayerPressableScale } from './player-pressable-scale';
-
-// Speed cycle: 1 → 1.5 → 2 → 0.5 → 1
-const SPEED_CYCLE = [1, 1.5, 2, 0.5] as const;
 
 const MODE_ICON: Record<DisplayMode, keyof typeof MaterialIcons.glyphMap> = {
   fit: 'fit-screen',
@@ -20,12 +18,6 @@ const MODE_ICON: Record<DisplayMode, keyof typeof MaterialIcons.glyphMap> = {
   stretch: 'aspect-ratio',
   pixel: 'crop-free',
 };
-
-function nextRate(current: number): number {
-  const idx = SPEED_CYCLE.indexOf(current as (typeof SPEED_CYCLE)[number]);
-  if (idx === -1) return 1;
-  return SPEED_CYCLE[(idx + 1) % SPEED_CYCLE.length];
-}
 
 interface BottomBarProps {
   positionSec: number;
