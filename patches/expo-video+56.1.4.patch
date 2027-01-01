@@ -1,8 +1,8 @@
 diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/VideoModule.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/VideoModule.kt
-index 0000000..1111111 100644
+index 65f16a5..d952c95 100644
 --- a/node_modules/expo-video/android/src/main/java/expo/modules/video/VideoModule.kt
 +++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/VideoModule.kt
-@@ -162,6 +162,13 @@ class VideoModule : Module() {
+@@ -163,6 +163,13 @@ class VideoModule : Module() {
            }
          }
  
@@ -16,8 +16,187 @@ index 0000000..1111111 100644
        Property("currentOffsetFromLive")
          .get { ref: VideoPlayer ->
            runBlocking(appContext.mainQueue.coroutineContext) {
+@@ -417,6 +424,9 @@ private inline fun <reified T : VideoView> ViewDefinitionBuilder<T>.VideoViewCom
+   Prop("useExoShutter") { view: T, useExoShutter: Boolean? ->
+     view.useExoShutter = useExoShutter
+   }
++  Prop("hidesTextSubtitles") { view: T, hidesTextSubtitles: Boolean? ->
++    view.hidesTextSubtitles = hidesTextSubtitles ?: false
++  }
+   AsyncFunction("enterFullscreen") { view: T ->
+     view.enterFullscreen()
+   }.runOnQueue(Queues.MAIN)
+diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/VideoView.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/VideoView.kt
+index 58c8b10..c2e695d 100644
+--- a/node_modules/expo-video/android/src/main/java/expo/modules/video/VideoView.kt
++++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/VideoView.kt
+@@ -116,6 +116,24 @@ open class VideoView(context: Context, appContext: AppContext, useTextureView: B
+     pipParams = pipParams.copy(autoEnter = new)
+   }
+ 
++  // Patched in locally; not upstream expo-video. When set, JS draws text
++  // subtitles and the native ones are hidden. Picture-in-picture (JS can't draw
++  // there) and image subtitles (there is no text to redraw) still use the native
++  // view. Both are decided here because prop changes don't reach this view
++  // while the activity is in picture-in-picture.
++  var hidesTextSubtitles: Boolean = false
++    set(value) {
++      field = value
++      applySubtitleViewVisibility()
++    }
++  private var isShownInPictureInPicture = false
++  private var currentCueHasImage = false
++
++  private fun applySubtitleViewVisibility() {
++    val isHidden = hidesTextSubtitles && !isShownInPictureInPicture && !currentCueHasImage
++    playerView.subtitleView?.visibility = if (isHidden) View.INVISIBLE else View.VISIBLE
++  }
++
+   var contentFit: ContentFit = ContentFit.CONTAIN
+     set(value) {
+       playerView.resizeMode = value.toResizeMode()
+@@ -135,6 +153,8 @@ open class VideoView(context: Context, appContext: AppContext, useTextureView: B
+       field = newPlayer
+       shouldHideSurfaceView = !hasEmittedFirstFrame
+       applySurfaceViewVisibility()
++      currentCueHasImage = newPlayer?.player?.currentCues?.cues?.any { it.bitmap != null } ?: false
++      applySubtitleViewVisibility()
+       attachPlayer()
+       newPlayer?.let {
+         VideoManager.onVideoPlayerAttachedToView(it, this)
+@@ -266,6 +286,8 @@ open class VideoView(context: Context, appContext: AppContext, useTextureView: B
+    * @param pipCandidate - VideoView that was elected to be displayed in PiP
+    */
+   fun onStartPictureInPicture(pipCandidate: VideoView?) {
++    isShownInPictureInPicture = true
++    applySubtitleViewVisibility()
+     onPictureInPictureStart(Unit)
+   }
+ 
+@@ -273,6 +295,8 @@ open class VideoView(context: Context, appContext: AppContext, useTextureView: B
+    * @param pipCandidate - VideoView that was being displayed in PiP
+    */
+   fun onStopPictureInPicture(pipCandidate: VideoView?) {
++    isShownInPictureInPicture = false
++    applySubtitleViewVisibility()
+     pipParams = pipParams.copy(willEnter = false)
+     onPictureInPictureStop(Unit)
+   }
+@@ -324,6 +348,13 @@ open class VideoView(context: Context, appContext: AppContext, useTextureView: B
+     super.onTracksChanged(player, tracks)
+   }
+ 
++  override fun onSubtitleCueChanged(player: VideoPlayer, hasImage: Boolean) {
++    if (player == videoPlayer && hasImage != currentCueHasImage) {
++      currentCueHasImage = hasImage
++      applySubtitleViewVisibility()
++    }
++  }
++
+   override fun onRenderedFirstFrame(player: VideoPlayer) {
+     if (player.currentVideoView == this) {
+       shouldHideSurfaceView = false
+diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/listeners/VideoPlayerListener.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/listeners/VideoPlayerListener.kt
+index caef5c8..8e4412a 100644
+--- a/node_modules/expo-video/android/src/main/java/expo/modules/video/listeners/VideoPlayerListener.kt
++++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/listeners/VideoPlayerListener.kt
+@@ -32,4 +32,7 @@ interface VideoPlayerListener {
+   fun onVideoSourceLoaded(player: VideoPlayer, videoSource: VideoSource?, duration: Double?, availableVideoTracks: List<VideoTrack>, availableSubtitleTracks: List<SubtitleTrack>, availableAudioTracks: List<AudioTrack>) {}
+   fun onTargetViewChanged(player: VideoPlayer, newTargetView: VideoView?, oldTargetView: VideoView?) {}
+   fun onRenderedFirstFrame(player: VideoPlayer) {}
++
++  // Patched in locally; not upstream expo-video.
++  fun onSubtitleCueChanged(player: VideoPlayer, hasImage: Boolean) {}
+ }
+diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/managers/PictureInPictureManager.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/managers/PictureInPictureManager.kt
+index 8b8eba9..5ffd5d6 100644
+--- a/node_modules/expo-video/android/src/main/java/expo/modules/video/managers/PictureInPictureManager.kt
++++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/managers/PictureInPictureManager.kt
+@@ -24,6 +24,7 @@ import expo.modules.video.utils.isVisibleOnScreen
+ import expo.modules.video.utils.visiblePercentage
+ import kotlinx.coroutines.launch
+ import java.lang.ref.WeakReference
++import java.util.IdentityHashMap
+ 
+ @OptIn(UnstableApi::class)
+ class PictureInPictureManager(appContext: AppContext) : PictureInPictureFragmentListener, VideoManagerListener, VideoViewListener {
+@@ -43,7 +44,7 @@ class PictureInPictureManager(appContext: AppContext) : PictureInPictureFragment
+   private val videoViews = mutableListOf<WeakReference<VideoView>>()
+   private val strongVideoViews
+     get() = videoViews.mapNotNull { it.get() }
+-  private val rootViewChildrenOriginalVisibility = mutableMapOf<Int, Int>()
++  private val rootViewChildrenOriginalVisibility = IdentityHashMap<View, Int>()
+   private var isReleased = false
+ 
+   init {
+@@ -75,8 +76,9 @@ class PictureInPictureManager(appContext: AppContext) : PictureInPictureFragment
+ 
+     if (!newAutoEnter) {
+       mainActivity.get()?.let {
+-        applyPiPParams(it, autoEnterPiP)
++        applyPiPParams(it, false)
+       }
++      return
+     }
+ 
+     newCandidate?.let {
+@@ -100,8 +102,12 @@ class PictureInPictureManager(appContext: AppContext) : PictureInPictureFragment
+ 
+   private fun applyPipParamsForView(view: VideoView) {
+     mainActivity.get()?.let {
+-      applyRectHint(it, calculateRectHint(view.playerView))
+-      applyPiPParams(it, autoEnterPiP, view.pipParams.aspectRatio)
++      applyPiPParams(
++        it,
++        autoEnterPiP,
++        view.pipParams.aspectRatio,
++        calculateRectHint(view.playerView),
++      )
+     }
+   }
+ 
+@@ -138,9 +144,7 @@ class PictureInPictureManager(appContext: AppContext) : PictureInPictureFragment
+       return
+     }
+ 
+-    currentPiPViewCandidate.get()?.let {
+-      layoutForPiPExit(it)
+-    }
++    layoutForPiPExit(currentPiPViewCandidate.get())
+     strongVideoViews.forEach {
+       it.onStopPictureInPicture(currentPiPViewCandidate.get())
+     }
+@@ -235,7 +239,7 @@ class PictureInPictureManager(appContext: AppContext) : PictureInPictureFragment
+   }
+ 
+   private fun findAutoPiPViewCandidate(videoViews: List<VideoView>): VideoView? {
+-    val pipViews = videoViews.filter { it.pipParams.autoEnter }
++    val pipViews = videoViews.filter { it.pipParams.autoEnter && it.pipParams.canEnter }
+     val visiblePiPView = pipViews.filter { it.isVisibleOnScreen() }.sortedBy { it.visiblePercentage() }.reversed()
+     val playingPipViews = pipViews.filter { it.videoPlayer?.playing == true || it.wasAutoPaused }
+     val visiblePlayingPipViews = visiblePiPView.filter { it.videoPlayer?.playing == true }
+@@ -272,8 +276,8 @@ class PictureInPictureManager(appContext: AppContext) : PictureInPictureFragment
+     for (i in 0 until rootView.childCount) {
+       val child = rootView.getChildAt(i)
+       if (child != playerView) {
+-        rootViewChildrenOriginalVisibility[child.id] = child.visibility
+-        rootView.getChildAt(i).visibility = View.GONE
++        rootViewChildrenOriginalVisibility.putIfAbsent(child, child.visibility)
++        child.visibility = View.GONE
+       }
+     }
+     rootView.addView(playerView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+@@ -290,7 +294,7 @@ class PictureInPictureManager(appContext: AppContext) : PictureInPictureFragment
+ 
+     for (i in 0 until rootView.childCount) {
+       val child = rootView.getChildAt(i)
+-      rootViewChildrenOriginalVisibility[child.id]?.let {
++      rootViewChildrenOriginalVisibility[child]?.let {
+         child.visibility = it
+       }
+     }
 diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/player/PlayerEvent.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/player/PlayerEvent.kt
-index 5fcf3e5..c1831f9 100644
+index 5fcf3e5..405569b 100644
 --- a/node_modules/expo-video/android/src/main/java/expo/modules/video/player/PlayerEvent.kt
 +++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/player/PlayerEvent.kt
 @@ -17,6 +17,7 @@ import expo.modules.video.records.PlaybackError
@@ -32,7 +211,7 @@ index 5fcf3e5..c1831f9 100644
      override val jsEventPayload = SubtitleTrackChangedEventPayload(subtitleTrack, oldSubtitleTrack)
    }
  
-+  data class SubtitleCueChanged(val text: String) : PlayerEvent() {
++  data class SubtitleCueChanged(val text: String, val hasImage: Boolean) : PlayerEvent() {
 +    override val name = "subtitleCueChange"
 +    override val jsEventPayload = SubtitleCueChangedEventPayload(text)
 +  }
@@ -40,8 +219,16 @@ index 5fcf3e5..c1831f9 100644
    data class AudioTrackChanged(val audioTrack: AudioTrack?, val oldAudioTrack: AudioTrack?) : PlayerEvent() {
      override val name = "audioTrackChange"
      override val jsEventPayload = AudioTrackChangedEventPayload(audioTrack, oldAudioTrack)
+@@ -165,6 +171,7 @@ sealed class PlayerEvent {
+       is RenderedFirstFrame -> listeners.forEach { it.onRenderedFirstFrame(player) }
+       is VideoSourceLoaded -> listeners.forEach { it.onVideoSourceLoaded(player, videoSource, duration, availableVideoTracks, availableSubtitleTracks, availableAudioTracks) }
+       is TargetViewChanged -> listeners.forEach { it.onTargetViewChanged(player, newTargetView, oldTargetView) }
++      is SubtitleCueChanged -> listeners.forEach { it.onSubtitleCueChanged(player, hasImage) }
+       // JS-only events - SubtitleTrackChanged - In the native events the TracksChanged can be used instead
+       else -> Unit
+     }
 diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayer.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
-index 8bae522..beef216 100644
+index 8bae522..f68652d 100644
 --- a/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
 +++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
 @@ -15,6 +15,7 @@ import androidx.media3.common.Player.STATE_BUFFERING
@@ -52,7 +239,17 @@ index 8bae522..beef216 100644
  import androidx.media3.common.util.UnstableApi
  import androidx.media3.exoplayer.DecoderReuseEvaluation
  import androidx.media3.exoplayer.DefaultRenderersFactory
-@@ -237,6 +238,18 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+@@ -78,6 +79,9 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+     .apply {
+       setLooper(context.mainLooper)
+       setLoadControl(loadControl)
++      // Patched in locally: pause when headphones are unplugged or a Bluetooth
++      // device drops, instead of carrying on out loud.
++      setHandleAudioBecomingNoisy(true)
+       playerBuilderOptions?.seekBackwardIncrement?.let {
+         setSeekBackIncrementMs((it).toLong(DurationUnit.MILLISECONDS).coerceIn(1, 999_000))
+       }
+@@ -237,6 +241,19 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
        this@VideoPlayer.playing = isPlaying
      }
  
@@ -65,12 +262,82 @@ index 8bae522..beef216 100644
 +        .mapNotNull { it.text?.toString() }
 +        .filter { it.isNotBlank() }
 +        .joinToString("\n")
-+      sendEvent(PlayerEvent.SubtitleCueChanged(text))
++      val hasImage = cueGroup.cues.any { it.bitmap != null }
++      sendEvent(PlayerEvent.SubtitleCueChanged(text, hasImage))
 +    }
 +
      override fun onTracksChanged(tracks: Tracks) {
        val oldSubtitleTracks = ArrayList(subtitles.availableSubtitleTracks)
        val oldAudioTracks = ArrayList(audioTracks.availableAudioTracks)
+diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayerAudioTracks.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayerAudioTracks.kt
+index fbccab6..992fe0a 100644
+--- a/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayerAudioTracks.kt
++++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayerAudioTracks.kt
+@@ -61,7 +61,13 @@ class VideoPlayerAudioTracks(owner: VideoPlayer) : VideoPlayerListener {
+ 
+         if (MimeTypes.isAudio(format.sampleMimeType)) {
+           formatsToGroups[format] = group.mediaTrackGroup to i
+-          val track = AudioTrack.fromFormat(format) ?: continue
++          // allowExceedsCapabilities: a decoder that declares fewer channels or a
++          // lower sample rate still plays the track, as the track selector does.
++          val track = AudioTrack.fromFormat(
++            format,
++            isSupported = group.isTrackSupported(i, true),
++            isSelected = group.isTrackSelected(i)
++          ) ?: continue
+           availableAudioTracks.add(track)
+         }
+       }
+diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/records/PlaybackError.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/records/PlaybackError.kt
+index 005844f..bc70337 100644
+--- a/node_modules/expo-video/android/src/main/java/expo/modules/video/records/PlaybackError.kt
++++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/records/PlaybackError.kt
+@@ -8,9 +8,11 @@ import expo.modules.kotlin.types.OptimizedRecord
+ 
+ @OptimizedRecord
+ class PlaybackError(
+-  @Field var message: String? = null
++  @Field var message: String? = null,
++  // Patched in locally: ExoPlayer's name for the error, e.g. ERROR_CODE_IO_FILE_NOT_FOUND.
++  @Field var code: String? = null
+ ) : Record, Serializable {
+-  constructor(exception: PlaybackException) : this(errorMessageFromException(exception))
++  constructor(exception: PlaybackException) : this(errorMessageFromException(exception), exception.errorCodeName)
+ 
+   companion object {
+     private fun errorMessageFromException(exception: PlaybackException): String {
+diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/records/Tracks.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/records/Tracks.kt
+index 28afe31..c944ec2 100644
+--- a/node_modules/expo-video/android/src/main/java/expo/modules/video/records/Tracks.kt
++++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/records/Tracks.kt
+@@ -48,10 +48,13 @@ class AudioTrack(
+   @Field val label: String?,
+   @Field val name: String?,
+   @Field val isDefault: Boolean,
+-  @Field val autoSelect: Boolean
++  @Field val autoSelect: Boolean,
++  @Field val codec: String?,
++  @Field val isSupported: Boolean,
++  @Field val isSelected: Boolean
+ ) : Record, Serializable {
+   companion object {
+-    fun fromFormat(format: Format?): AudioTrack? {
++    fun fromFormat(format: Format?, isSupported: Boolean = true, isSelected: Boolean = false): AudioTrack? {
+       format ?: return null
+       val id = format.id ?: return null
+       val language = format.language
+@@ -66,7 +69,10 @@ class AudioTrack(
+         label = label,
+         name = name,
+         isDefault = isDefault,
+-        autoSelect = autoSelect
++        autoSelect = autoSelect,
++        codec = format.sampleMimeType,
++        isSupported = isSupported,
++        isSelected = isSelected
+       )
+     }
+   }
 diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/records/VideoEventPayloads.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/records/VideoEventPayloads.kt
 index 2cbc397..81def6e 100644
 --- a/node_modules/expo-video/android/src/main/java/expo/modules/video/records/VideoEventPayloads.kt
@@ -87,10 +354,10 @@ index 2cbc397..81def6e 100644
    @Field val audioTrack: AudioTrack?,
    @Field val oldAudioTrack: AudioTrack?
 diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/utils/DataSourceUtils.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/utils/DataSourceUtils.kt
-index 460fb7b..ac26191 100644
+index 460fb7b..04e7160 100644
 --- a/node_modules/expo-video/android/src/main/java/expo/modules/video/utils/DataSourceUtils.kt
 +++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/utils/DataSourceUtils.kt
-@@ -2,10 +2,13 @@
+@@ -2,10 +2,13 @@ package expo.modules.video
  
  import android.content.Context
  import android.content.pm.ApplicationInfo
@@ -105,7 +372,7 @@ index 460fb7b..ac26191 100644
  import androidx.media3.datasource.DefaultDataSource
  import androidx.media3.datasource.cache.CacheDataSource
  import androidx.media3.datasource.okhttp.OkHttpDataSource
-@@ -15,7 +18,71 @@
+@@ -15,6 +18,70 @@ import expo.modules.video.records.VideoSource
  import expo.modules.video.managers.VideoManager
  import okhttp3.OkHttpClient
  
@@ -120,7 +387,7 @@ index 460fb7b..ac26191 100644
 +// was tried first and broke scrubbing by discarding the seek index entirely).
 +private const val IO_BUFFER_SIZE = 64 * 1024
 +
- @OptIn(UnstableApi::class)
++@OptIn(UnstableApi::class)
 +private class BufferedDataSource(private val delegate: DataSource) : DataSource {
 +  private val buffer = ByteArray(IO_BUFFER_SIZE)
 +  private var bufferPos = 0
@@ -173,11 +440,10 @@ index 460fb7b..ac26191 100644
 +  override fun createDataSource(): DataSource = BufferedDataSource(delegate.createDataSource())
 +}
 +
-+@OptIn(UnstableApi::class)
+ @OptIn(UnstableApi::class)
  fun buildBaseDataSourceFactory(context: Context, videoSource: VideoSource): DataSource.Factory {
    return if (videoSource.uri?.scheme?.startsWith("http") == true) {
-     buildOkHttpDataSourceFactory(context, videoSource)
-@@ -54,7 +121,7 @@
+@@ -54,7 +121,7 @@ fun buildCacheDataSourceFactory(context: Context, videoSource: VideoSource): Dat
  }
  
  fun buildMediaSourceFactory(context: Context, dataSourceFactory: DataSource.Factory): MediaSource.Factory {
@@ -186,8 +452,39 @@ index 460fb7b..ac26191 100644
  }
  
  @OptIn(UnstableApi::class)
+diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/utils/PictureInPictureUtils.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/utils/PictureInPictureUtils.kt
+index cdfea8e..18ec1a0 100644
+--- a/node_modules/expo-video/android/src/main/java/expo/modules/video/utils/PictureInPictureUtils.kt
++++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/utils/PictureInPictureUtils.kt
+@@ -76,7 +76,12 @@ internal fun runWithPiPMisconfigurationSoftHandling(shouldThrow: Boolean = false
+   }
+ }
+ 
+-internal fun applyPiPParams(activity: Activity, autoEnterPiP: Boolean, aspectRatio: Rational? = null) {
++internal fun applyPiPParams(
++  activity: Activity,
++  autoEnterPiP: Boolean,
++  aspectRatio: Rational? = null,
++  rectHint: Rect? = null,
++) {
+   // If the aspect ratio exceeds the limits, the app will crash
+   val safeAspectRatio = aspectRatio?.takeIf { it.toFloat() in 0.41841..2.39 }
+ 
+@@ -86,8 +91,12 @@ internal fun applyPiPParams(activity: Activity, autoEnterPiP: Boolean, aspectRat
+     safeAspectRatio?.let {
+       paramsBuilder.setAspectRatio(it)
+     }
++    rectHint?.takeIf { !it.isEmpty }?.let {
++      paramsBuilder.setSourceRectHint(it)
++    }
+     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+       paramsBuilder.setAutoEnterEnabled(autoEnterPiP)
++      paramsBuilder.setSeamlessResizeEnabled(true)
+     }
+     runWithPiPMisconfigurationSoftHandling {
+       activity.setPictureInPictureParams(paramsBuilder.build())
 diff --git a/node_modules/expo-video/build/VideoPlayer.types.d.ts b/node_modules/expo-video/build/VideoPlayer.types.d.ts
-index 0000000..1111111 100644
+index 8acf5e5..f290b7d 100644
 --- a/node_modules/expo-video/build/VideoPlayer.types.d.ts
 +++ b/node_modules/expo-video/build/VideoPlayer.types.d.ts
 @@ -164,6 +164,12 @@ export declare class VideoPlayer extends SharedObject<VideoPlayerEvents> {
@@ -203,7 +500,20 @@ index 0000000..1111111 100644
      /**
       * An array of audio tracks available for the current video.
       *
-@@ -624,6 +630,12 @@ export type AudioTrack = {
+@@ -349,6 +355,12 @@ export type VideoSourceObject = {
+  */
+ export type PlayerError = {
+     message: string;
++    /**
++     * ExoPlayer's name for the error, e.g. 'ERROR_CODE_IO_FILE_NOT_FOUND'.
++     * Patched in locally; not upstream expo-video.
++     * @platform android
++     */
++    code?: string | null;
+ };
+ /**
+  * Contains information that will be displayed in the now playing notification when the video is playing.
+@@ -624,6 +636,12 @@ export type AudioTrack = {
       * @platform ios
       */
      autoSelect?: boolean;
@@ -234,180 +544,45 @@ index 2de2f7b..48380ad 100644
      /**
       * Handler for an event emitted when the available audio tracks change.
       */
-diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/managers/PictureInPictureManager.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/managers/PictureInPictureManager.kt
-index 0000000..1111111 100644
---- a/node_modules/expo-video/android/src/main/java/expo/modules/video/managers/PictureInPictureManager.kt
-+++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/managers/PictureInPictureManager.kt
-@@ -24,6 +24,7 @@
- import expo.modules.video.utils.visiblePercentage
- import kotlinx.coroutines.launch
- import java.lang.ref.WeakReference
-+import java.util.IdentityHashMap
- 
- @OptIn(UnstableApi::class)
- class PictureInPictureManager(appContext: AppContext) : PictureInPictureFragmentListener, VideoManagerListener, VideoViewListener {
-@@ -43,7 +44,7 @@
-   private val videoViews = mutableListOf<WeakReference<VideoView>>()
-   private val strongVideoViews
-     get() = videoViews.mapNotNull { it.get() }
--  private val rootViewChildrenOriginalVisibility = mutableMapOf<Int, Int>()
-+  private val rootViewChildrenOriginalVisibility = IdentityHashMap<View, Int>()
-   private var isReleased = false
- 
-   init {
-@@ -75,8 +76,9 @@
- 
-     if (!newAutoEnter) {
-       mainActivity.get()?.let {
--        applyPiPParams(it, autoEnterPiP)
-+        applyPiPParams(it, false)
-       }
-+      return
-     }
- 
-     newCandidate?.let {
-@@ -100,8 +102,12 @@
- 
-   private fun applyPipParamsForView(view: VideoView) {
-     mainActivity.get()?.let {
--      applyRectHint(it, calculateRectHint(view.playerView))
--      applyPiPParams(it, autoEnterPiP, view.pipParams.aspectRatio)
-+      applyPiPParams(
-+        it,
-+        autoEnterPiP,
-+        view.pipParams.aspectRatio,
-+        calculateRectHint(view.playerView),
-+      )
-     }
-   }
- 
-@@ -138,9 +144,7 @@
-       return
-     }
- 
--    currentPiPViewCandidate.get()?.let {
--      layoutForPiPExit(it)
--    }
-+    layoutForPiPExit(currentPiPViewCandidate.get())
-     strongVideoViews.forEach {
-       it.onStopPictureInPicture(currentPiPViewCandidate.get())
-     }
-@@ -235,7 +239,7 @@
-   }
- 
-   private fun findAutoPiPViewCandidate(videoViews: List<VideoView>): VideoView? {
--    val pipViews = videoViews.filter { it.pipParams.autoEnter }
-+    val pipViews = videoViews.filter { it.pipParams.autoEnter && it.pipParams.canEnter }
-     val visiblePiPView = pipViews.filter { it.isVisibleOnScreen() }.sortedBy { it.visiblePercentage() }.reversed()
-     val playingPipViews = pipViews.filter { it.videoPlayer?.playing == true || it.wasAutoPaused }
-     val visiblePlayingPipViews = visiblePiPView.filter { it.videoPlayer?.playing == true }
-@@ -272,8 +276,8 @@
-     for (i in 0 until rootView.childCount) {
-       val child = rootView.getChildAt(i)
-       if (child != playerView) {
--        rootViewChildrenOriginalVisibility[child.id] = child.visibility
--        rootView.getChildAt(i).visibility = View.GONE
-+        rootViewChildrenOriginalVisibility.putIfAbsent(child, child.visibility)
-+        child.visibility = View.GONE
-       }
-     }
-     rootView.addView(playerView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-@@ -290,7 +294,7 @@
- 
-     for (i in 0 until rootView.childCount) {
-       val child = rootView.getChildAt(i)
--      rootViewChildrenOriginalVisibility[child.id]?.let {
-+      rootViewChildrenOriginalVisibility[child]?.let {
-         child.visibility = it
-       }
-     }
-diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/utils/PictureInPictureUtils.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/utils/PictureInPictureUtils.kt
-index 0000000..1111111 100644
---- a/node_modules/expo-video/android/src/main/java/expo/modules/video/utils/PictureInPictureUtils.kt
-+++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/utils/PictureInPictureUtils.kt
-@@ -76,7 +76,12 @@ internal fun runWithPiPMisconfigurationSoftHandling(shouldThrow: Boolean = false
-   }
- }
- 
--internal fun applyPiPParams(activity: Activity, autoEnterPiP: Boolean, aspectRatio: Rational? = null) {
-+internal fun applyPiPParams(
-+  activity: Activity,
-+  autoEnterPiP: Boolean,
-+  aspectRatio: Rational? = null,
-+  rectHint: Rect? = null,
-+) {
-   // If the aspect ratio exceeds the limits, the app will crash
-   val safeAspectRatio = aspectRatio?.takeIf { it.toFloat() in 0.41841..2.39 }
- 
-@@ -86,8 +91,12 @@ internal fun applyPiPParams(activity: Activity, autoEnterPiP: Boolean, aspectRat
-     safeAspectRatio?.let {
-       paramsBuilder.setAspectRatio(it)
-     }
-+    rectHint?.takeIf { !it.isEmpty }?.let {
-+      paramsBuilder.setSourceRectHint(it)
-+    }
-     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-       paramsBuilder.setAutoEnterEnabled(autoEnterPiP)
-+      paramsBuilder.setSeamlessResizeEnabled(true)
-     }
-     runWithPiPMisconfigurationSoftHandling {
-       activity.setPictureInPictureParams(paramsBuilder.build())
-diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/records/Tracks.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/records/Tracks.kt
-index 28afe31..c944ec2 100644
---- a/node_modules/expo-video/android/src/main/java/expo/modules/video/records/Tracks.kt
-+++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/records/Tracks.kt
-@@ -48,10 +48,13 @@ class AudioTrack(
-   @Field val label: String?,
-   @Field val name: String?,
-   @Field val isDefault: Boolean,
--  @Field val autoSelect: Boolean
-+  @Field val autoSelect: Boolean,
-+  @Field val codec: String?,
-+  @Field val isSupported: Boolean,
-+  @Field val isSelected: Boolean
- ) : Record, Serializable {
-   companion object {
--    fun fromFormat(format: Format?): AudioTrack? {
-+    fun fromFormat(format: Format?, isSupported: Boolean = true, isSelected: Boolean = false): AudioTrack? {
-       format ?: return null
-       val id = format.id ?: return null
-       val language = format.language
-@@ -66,7 +69,10 @@ class AudioTrack(
-         label = label,
-         name = name,
-         isDefault = isDefault,
--        autoSelect = autoSelect
-+        autoSelect = autoSelect,
-+        codec = format.sampleMimeType,
-+        isSupported = isSupported,
-+        isSelected = isSelected
-       )
-     }
-   }
-diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayerAudioTracks.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayerAudioTracks.kt
-index fbccab6..992fe0a 100644
---- a/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayerAudioTracks.kt
-+++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayerAudioTracks.kt
-@@ -61,7 +61,13 @@ class VideoPlayerAudioTracks(owner: VideoPlayer) : VideoPlayerListener {
- 
-         if (MimeTypes.isAudio(format.sampleMimeType)) {
-           formatsToGroups[format] = group.mediaTrackGroup to i
--          val track = AudioTrack.fromFormat(format) ?: continue
-+          // allowExceedsCapabilities: a decoder that declares fewer channels or a
-+          // lower sample rate still plays the track, as the track selector does.
-+          val track = AudioTrack.fromFormat(
-+            format,
-+            isSupported = group.isTrackSupported(i, true),
-+            isSelected = group.isTrackSelected(i)
-+          ) ?: continue
-           availableAudioTracks.add(track)
-         }
-       }
+diff --git a/node_modules/expo-video/build/VideoView.types.d.ts b/node_modules/expo-video/build/VideoView.types.d.ts
+index 1e9cdeb..f302df1 100644
+--- a/node_modules/expo-video/build/VideoView.types.d.ts
++++ b/node_modules/expo-video/build/VideoView.types.d.ts
+@@ -141,6 +141,16 @@ export interface VideoViewProps extends ViewProps {
+      * @default false
+      */
+     useExoShutter?: boolean;
++    /**
++     * Hides the native view's own text subtitles, for an app that draws them itself
++     * from `subtitleCueChange`. Image subtitles, and everything in Picture in
++     * Picture, are still drawn natively.
++     * Patched in locally; not upstream expo-video.
++     *
++     * @platform android
++     * @default false
++     */
++    hidesTextSubtitles?: boolean;
+     /**
+      * Determines the [cross origin policy](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/crossorigin) used by the underlying native view on web.
+      * If `undefined` (default), does not use CORS at all. If set to `'anonymous'`, the video will be loaded with CORS enabled.
 diff --git a/node_modules/expo-video/src/VideoPlayer.types.ts b/node_modules/expo-video/src/VideoPlayer.types.ts
-index 76436a4..e4f910f 100644
+index 76436a4..a036953 100644
 --- a/node_modules/expo-video/src/VideoPlayer.types.ts
 +++ b/node_modules/expo-video/src/VideoPlayer.types.ts
-@@ -721,6 +721,15 @@ export type AudioTrack = {
+@@ -407,6 +407,12 @@ export type VideoSourceObject = {
+  */
+ export type PlayerError = {
+   message: string;
++  /**
++   * ExoPlayer's name for the error, e.g. 'ERROR_CODE_IO_FILE_NOT_FOUND'.
++   * Patched in locally; not upstream expo-video.
++   * @platform android
++   */
++  code?: string | null;
+ };
+ 
+ /**
+@@ -721,6 +727,15 @@ export type AudioTrack = {
     * @platform ios
     */
    autoSelect?: boolean;
@@ -423,3 +598,25 @@ index 76436a4..e4f910f 100644
  };
  
  /**
+diff --git a/node_modules/expo-video/src/VideoView.types.ts b/node_modules/expo-video/src/VideoView.types.ts
+index 665adef..f3c9177 100644
+--- a/node_modules/expo-video/src/VideoView.types.ts
++++ b/node_modules/expo-video/src/VideoView.types.ts
+@@ -161,6 +161,17 @@ export interface VideoViewProps extends ViewProps {
+    */
+   useExoShutter?: boolean;
+ 
++  /**
++   * Hides the native view's own text subtitles, for an app that draws them itself
++   * from `subtitleCueChange`. Image subtitles, and everything in Picture in
++   * Picture, are still drawn natively.
++   * Patched in locally; not upstream expo-video.
++   *
++   * @platform android
++   * @default false
++   */
++  hidesTextSubtitles?: boolean;
++
+   /**
+    * Determines the [cross origin policy](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/crossorigin) used by the underlying native view on web.
+    * If `undefined` (default), does not use CORS at all. If set to `'anonymous'`, the video will be loaded with CORS enabled.
