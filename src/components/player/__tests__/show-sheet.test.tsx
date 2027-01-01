@@ -44,7 +44,7 @@ it('shows the title and intro choices and saves Off and Default', async () => {
 });
 
 it("says when the episode's own chapters are used", async () => {
-  const fileMarks = { intro: { startSec: 62, endSec: 92 }, creditsStartSec: 2530 };
+  const fileMarks = { intro: { startSec: 62, endSec: 92 }, creditsStartSec: 2530, sceneAfterCredits: false };
   const view = await render(<ShowSheet {...props} fileMarks={fileMarks} />);
   expect(screen.getByText(/own times: intro 1:02 – 1:32, credits from 42:10/)).toBeOnTheScreen();
 
@@ -53,6 +53,15 @@ it("says when the episode's own chapters are used", async () => {
 
   await view.rerender(<ShowSheet {...props} />);
   expect(screen.queryByText(/own times/)).toBeNull();
+});
+
+it("says when a scene after the credits keeps the show's mark from being used", async () => {
+  const fileMarks = { intro: null, creditsStartSec: null, sceneAfterCredits: true };
+  const view = await render(<ShowSheet {...props} fileMarks={fileMarks} />);
+  expect(screen.queryByText(/more after this episode's credits/)).toBeNull();
+
+  await view.rerender(<ShowSheet {...props} fileMarks={fileMarks} prefs={{ ...EMPTY_SHOW_PREFS, creditsSec: 120 }} />);
+  expect(screen.getByText(/more after this episode's credits/)).toBeOnTheScreen();
 });
 
 it('captures credits in the last quarter', async () => {

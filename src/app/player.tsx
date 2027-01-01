@@ -32,7 +32,7 @@ import {
 } from '@/db/progress-repo';
 import { EMPTY_SHOW_PREFS, getShowPrefs } from '@/db/show-prefs-repo';
 import { getMomentsForVideo } from '@/db/moments-repo';
-import { buildProgress, shouldWrite } from '@/player/progress-writer';
+import { buildProgress, knownLengthSec, shouldWrite } from '@/player/progress-writer';
 import { abLoopFractions, advanceAbLoop, loopBackTarget, type AbLoopState } from '@/player/ab-loop';
 import { formatTime } from '@/player/format-time';
 import { markerFractions } from '@/player/moment-markers';
@@ -66,12 +66,15 @@ import { useAutoplayNext } from '@/player/use-autoplay-next';
 import { usePlayerPrefs } from '@/player/use-player-prefs';
 import {
   appliedSummary, decideEmbeddedSubtitle, matchTrack, resolveDisplayMode,
-  resolveIntroSec, resolveRate, resolveShowKey, toTrackMemory,
+  resolveIntroSec, resolveRate, toTrackMemory,
 } from '@/player/show-prefs';
+import { useShow } from '@/player/use-show';
 import { useShowPrefs } from '@/player/use-show-prefs';
 import { usePreviewStrip } from '@/player/use-preview-strip';
 import { shouldAdvanceInPiP, shouldAutoplayNext, AUTOPLAY_COUNTDOWN_SEC } from '@/player/autoplay-next';
-import { captureCreditsSec, creditsMarkSec, shouldNudgeCredits, shouldShowCreditsCard } from '@/player/credits';
+import {
+  captureCreditsSec, creditsMarkSec, resolveCreditsSec, shouldNudgeCredits, shouldShowCreditsCard,
+} from '@/player/credits';
 import { badgeMinutes, fadeVolume, remainingSec, type SleepTimer } from '@/player/sleep-timer';
 import { parseEpisode } from '@/library/parse-episode';
 import { formatEpisodeLabel } from '@/library/episode-label';
@@ -92,7 +95,7 @@ import { CenterControls } from '@/components/player/center-controls';
 import { BottomBar } from '@/components/player/bottom-bar';
 import { ResumeSnackbar } from '@/components/player/resume-snackbar';
 import { AudioNotice } from '@/components/player/audio-notice';
-import { matchPlayableTrack } from '@/player/audio-support';
+import { restoreAudio } from '@/player/audio-support';
 import { useAudioNotice } from '@/player/use-audio-notice';
 import { TracksSheet } from '@/components/player/tracks-sheet';
 import { LockOverlay } from '@/components/player/lock-overlay';
@@ -173,12 +176,7 @@ export default function PlayerScreen() {
   // ── Group / playlist ────────────────────────────────────────────────────
   const groupMode = mode === 'folder' ? 'folder' : 'name';
   const { groups } = useGroups(groupMode);
-  const nameGroups = useGroups('name').groups;
-  const showKey = useMemo(
-    () => isExternal ? null : resolveShowKey(videoId, nameGroups),
-    [isExternal, videoId, nameGroups],
-  );
-  const showTitle = nameGroups.find((g) => g.kind === 'name' && g.key === showKey)?.title ?? null;
+  const { showKey, showTitle } = useShow(isExternal ? null : videoId);
   const showPrefs = useShowPrefs(showKey);
   const { loadedKey, patch: patchShow } = showPrefs;
 
@@ -825,14 +823,16 @@ export default function PlayerScreen() {
           setReplayLineActive(false);
           disableReplaySourceRef.current(replayTick.disable);
         }
-        if (player.duration) {
-          setDurationSec(player.duration);
-          lastDurationSecRef.current = player.duration;
+        const lengthSec = knownLengthSec(player.duration);
+        if (lengthSec !== null) {
+          setDurationSec(lengthSec);
+          lastDurationSecRef.current = lengthSec;
         }
 
         const duration = lastDurationSecRef.current;
-        const fileCreditsSec = chapterMarks(episodeChaptersRef.current, duration).creditsStartSec;
-        const creditsSec = fileCreditsSec !== null ? duration - fileCreditsSec : creditsSecRef.current;
+        const creditsSec = resolveCreditsSec(
+          chapterMarks(episodeChaptersRef.current, duration), creditsSecRef.current, duration,
+        );
         const mark = creditsMarkSec(duration, creditsSec);
         const openingSeek = openingSeekSecRef.current;
         if (mark !== null && openingSeek !== null && openingSeek >= mark) {
@@ -865,7 +865,7 @@ export default function PlayerScreen() {
         const nowMs = Date.now();
         if (shouldWrite(lastWriteRef.current, nowMs)) {
           const positionMs = positionToStoreSec(payload.currentTime, resumeGapRef.current) * 1000;
-          const durationMs = player.duration ? player.duration * 1000 : null;
+          const durationMs = lengthSec === null ? null : lengthSec * 1000;
           upsertProgress(
             db,
             currentVideoIdRef.current,
@@ -1349,17 +1349,9 @@ export default function PlayerScreen() {
           if (cancelled || userSelectedAudioRef.current || !prefs.audio) return;
           // Never an unplayable track (silence): a playable one in the
           // remembered language, else the player's own choice.
-          const track = matchPlayableTrack(tracks, prefs.audio);
-          if (!track) return;
+          const memory = prefs.audio;
           ignoreIfReleased(() => {
-            const active = player.audioTrack;
-            if (active && (track.id !== undefined
-              ? active.id === track.id
-              : active.language === track.language && active.name === track.name && active.label === track.label)) {
-              return;
-            }
-            player.audioTrack = track;
-            audioLabel = track.label || track.language || track.name || null;
+            audioLabel = restoreAudio(player, tracks, memory);
           }, 'restoreAudio');
         })
         .catch(() => {})
@@ -1960,8 +1952,7 @@ export default function PlayerScreen() {
     const position = lastPositionSecRef.current;
     const duration = lastDurationSecRef.current;
     const candidate = showKey !== null && loadedKey === showKey &&
-      fileMarks.creditsStartSec === null &&
-      shouldNudgeCredits(position, duration, showPrefs.prefs)
+      shouldNudgeCredits(position, duration, showPrefs.prefs, fileMarks)
       ? captureCreditsSec(position, duration)
       : null;
     const nudge = showKey !== null && candidate !== null

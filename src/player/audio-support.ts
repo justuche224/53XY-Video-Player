@@ -104,3 +104,20 @@ export function matchPlayableTrack<T extends AudioTrackInfo>(tracks: T[], memory
   if (!match || isAudioTrackSupported(match)) return match;
   return matchTrack(tracks.filter(isAudioTrackSupported), { ...memory, index: null });
 }
+
+/**
+ * Switches to the remembered track and returns its name, or null when this file
+ * has none that plays. Does not ask whether `player.audioTrack` is that track
+ * already: after one file follows another in the same player it still names the
+ * choice made in the last one, and ids repeat from file to file.
+ */
+export function restoreAudio<T extends AudioTrackInfo>(
+  player: { audioTrack: T | null },
+  tracks: T[],
+  memory: TrackMemory,
+): string | null {
+  const track = matchPlayableTrack(tracks, memory);
+  if (!track) return null;
+  player.audioTrack = track;
+  return track.label || track.language || track.name || null;
+}

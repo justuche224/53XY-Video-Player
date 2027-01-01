@@ -5,6 +5,8 @@ import type { Chapter } from './mkv-chapters';
 export interface ChapterMarks {
   intro: { startSec: number; endSec: number } | null;
   creditsStartSec: number | null;
+  /** More follows the credits, so not even the show's own mark may skip them. */
+  sceneAfterCredits: boolean;
 }
 
 /** Three real files call a 22-minute chapter "Main Titles". */
@@ -51,29 +53,44 @@ function findIntro(chapters: Chapter[], durationSec: number): ChapterMarks['intr
  * the next episode follows. Anything else after them is a scene that going to
  * the next episode would skip.
  */
-function findCredits(chapters: Chapter[], durationSec: number): number | null {
+function findCredits(
+  chapters: Chapter[],
+  durationSec: number,
+): Pick<ChapterMarks, 'creditsStartSec' | 'sceneAfterCredits'> {
+  const areCredits = ({ name, startSec }: Chapter) =>
+    CREDITS_NAMES.has(plainName(name)) && startSec >= durationSec / 2;
   let creditsStartSec: number | null = null;
-  for (const { startSec, name } of [...chapters].reverse()) {
-    if (startSec >= durationSec - EMPTY_LAST_SEC) continue;
-    const plain = plainName(name);
-    if (CREDITS_NAMES.has(plain)) creditsStartSec = startSec;
-    else if (!PREVIEW_NAMES.has(plain)) break;
+  for (const chapter of [...chapters].reverse()) {
+    if (chapter.startSec >= durationSec - EMPTY_LAST_SEC) continue;
+    if (areCredits(chapter)) creditsStartSec = chapter.startSec;
+    else if (!PREVIEW_NAMES.has(plainName(chapter.name))) break;
   }
-  return creditsStartSec !== null && creditsStartSec >= durationSec / 2 ? creditsStartSec : null;
+  return { creditsStartSec, sceneAfterCredits: creditsStartSec === null && chapters.some(areCredits) };
 }
 
 /** Nothing is marked until the length is known: both marks depend on it. */
 export function chapterMarks(chapters: Chapter[], durationSec: number): ChapterMarks {
-  if (!(durationSec > 0)) return { intro: null, creditsStartSec: null };
-  return { intro: findIntro(chapters, durationSec), creditsStartSec: findCredits(chapters, durationSec) };
+  if (!(durationSec > 0)) return { intro: null, creditsStartSec: null, sceneAfterCredits: false };
+  return { intro: findIntro(chapters, durationSec), ...findCredits(chapters, durationSec) };
 }
 
-/** For the show sheet, whose own marks these replace while this episode plays. */
-export function chapterNote({ intro, creditsStartSec }: ChapterMarks, introOn: boolean): string | null {
+/**
+ * For the show sheet, whose own marks these replace while this episode plays.
+ * `show` says whether the show skips its intro and has a credits mark at all.
+ */
+export function chapterNote(
+  { intro, creditsStartSec, sceneAfterCredits }: ChapterMarks,
+  show: { intro: boolean; credits: boolean },
+): string | null {
   const times = [];
-  if (intro !== null && introOn) times.push(`intro ${formatTime(intro.startSec)} – ${formatTime(intro.endSec)}`);
+  if (intro !== null && show.intro) times.push(`intro ${formatTime(intro.startSec)} – ${formatTime(intro.endSec)}`);
   if (creditsStartSec !== null) times.push(`credits from ${formatTime(creditsStartSec)}`);
-  return times.length > 0
-    ? `This episode has its own times: ${times.join(', ')}. They are used instead of the ones below.`
-    : null;
+  const notes = [];
+  if (times.length > 0) {
+    notes.push(`This episode has its own times: ${times.join(', ')}. They are used instead of the ones below.`);
+  }
+  if (sceneAfterCredits && show.credits) {
+    notes.push("There is more after this episode's credits, so the next one starts at the very end.");
+  }
+  return notes.length > 0 ? notes.join(' ') : null;
 }

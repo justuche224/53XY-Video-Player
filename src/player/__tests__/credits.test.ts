@@ -2,6 +2,7 @@ import { EMPTY_SHOW_PREFS } from '@/db/show-prefs-repo';
 import {
   captureCreditsSec,
   creditsMarkSec,
+  resolveCreditsSec,
   shouldNudgeCredits,
   shouldShowCreditsCard,
   type CreditsCardInput,
@@ -23,6 +24,16 @@ test.each([
   [170, 90, null],
 ])('resolves the mark for a %i-second video with credits length %s', (duration, credits, expected) => {
   expect(creditsMarkSec(duration, credits)).toBe(expected);
+});
+
+const noChapters = { intro: null, creditsStartSec: null, sceneAfterCredits: false };
+
+test.each([
+  ['the show has one', noChapters, 90],
+  ['the episode has its own', { ...noChapters, creditsStartSec: 1230 }, 60],
+  ['a scene follows the credits', { ...noChapters, sceneAfterCredits: true }, null],
+])('takes the credits mark when %s', (_when, file, expected) => {
+  expect(resolveCreditsSec(file, 90, 1290)).toBe(expected);
 });
 
 const atMark: CreditsCardInput = {
@@ -68,5 +79,12 @@ test.each([
   [1170, { ...EMPTY_SHOW_PREFS, creditsSec: 90 }, false],
   [1170, { ...EMPTY_SHOW_PREFS, creditsNudges: 2 }, false],
 ])('checks the credits nudge at %i seconds with %j', (position, show, expected) => {
-  expect(shouldNudgeCredits(position, 1290, show)).toBe(expected);
+  expect(shouldNudgeCredits(position, 1290, show, noChapters)).toBe(expected);
 });
+
+// An episode that says itself how it ends is no measure for the others.
+test.each([{ creditsStartSec: 1230 }, { sceneAfterCredits: true }])(
+  'does not suggest a mark from an episode with %j', (file) => {
+    expect(shouldNudgeCredits(1170, 1290, EMPTY_SHOW_PREFS, { ...noChapters, ...file })).toBe(false);
+  },
+);

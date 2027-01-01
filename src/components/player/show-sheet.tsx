@@ -60,7 +60,9 @@ export function ShowSheet({
     ? prefs.introSec
     : null;
   const introStartSec = prefs.introStartSec;
-  const note = fileMarks ? chapterNote(fileMarks, resolvedIntroSec > 0) : null;
+  const note = fileMarks
+    ? chapterNote(fileMarks, { intro: resolvedIntroSec > 0, credits: prefs.creditsSec !== null })
+    : null;
   const rows = [
     {
       field: 'rate',

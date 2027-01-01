@@ -3,6 +3,7 @@ import {
   audioNotice,
   isAudioTrackSupported,
   matchPlayableTrack,
+  restoreAudio,
   unsupportedSuffix,
   type AudioTrackInfo,
 } from '../audio-support';
@@ -148,6 +149,29 @@ describe('unsupportedSuffix', () => {
   });
   test('unknown codec', () => {
     expect(unsupportedSuffix(dts({ codec: null }))).toBe(' · Unknown format — not supported');
+  });
+});
+
+describe('restoreAudio', () => {
+  const memory = { language: 'ja', name: null, index: 0 };
+  test('switches to the remembered track and names it', () => {
+    const player: { audioTrack: AudioTrackInfo | null } = { audioTrack: null };
+    const tracks = [en(), ja()];
+    expect(restoreAudio(player, tracks, memory)).toBe('Japanese');
+    expect(player.audioTrack).toBe(tracks[1]);
+  });
+  // One player goes on to the next file in picture-in-picture. Track ids repeat
+  // from file to file, and it still reports the track chosen in the last one.
+  test('also when the player still names the same track of the previous file', () => {
+    const player: { audioTrack: AudioTrackInfo | null } = { audioTrack: ja() };
+    const tracks = [en({ isSelected: true }), ja({ isSelected: false })];
+    expect(restoreAudio(player, tracks, memory)).toBe('Japanese');
+    expect(player.audioTrack).toBe(tracks[1]);
+  });
+  test('leaves a file without that language alone', () => {
+    const player: { audioTrack: AudioTrackInfo | null } = { audioTrack: null };
+    expect(restoreAudio(player, [en()], memory)).toBeNull();
+    expect(player.audioTrack).toBeNull();
   });
 });
 
