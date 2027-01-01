@@ -60,7 +60,7 @@ describe('player preferences', () => {
     expect(parseBoostRate(String(value))).toBe(value);
   });
 
-  it.each([0, 60, 85, 90, 120])('parses a %ss intro skip', (value) => {
+  it.each([0, 60, 85, 90, 120, 1, 107, 600])('parses a %ss intro skip', (value) => {
     expect(parseSkipIntroSec(String(value))).toBe(value);
   });
 
@@ -76,7 +76,14 @@ describe('player preferences', () => {
   it('uses defaults for numeric values between supported options', () => {
     expect(parseDoubleTapSec('12')).toBe(10);
     expect(parseBoostRate('2.25')).toBe(2);
-    expect(parseSkipIntroSec('87')).toBe(85);
+  });
+
+  it('accepts any whole-second intro length up to 600', () => {
+    expect(parseSkipIntroSec('87')).toBe(87);
+  });
+
+  it.each(['601', '1.5', '60.0', '1e2'])('rejects an intro skip of %s', (value) => {
+    expect(parseSkipIntroSec(value)).toBe(85);
   });
 
   it.each([

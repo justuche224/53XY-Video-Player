@@ -8,7 +8,10 @@ export const SKIP_INTRO_OPTIONS = [0, 60, 85, 90, 120] as const;
 
 export type DoubleTapSec = (typeof DOUBLE_TAP_OPTIONS)[number];
 export type BoostRate = (typeof BOOST_RATE_OPTIONS)[number];
-export type SkipIntroSec = (typeof SKIP_INTRO_OPTIONS)[number];
+/** Longest intro length or mark, in seconds. */
+export const MAX_INTRO_SEC = 600;
+
+export type SkipIntroSec = number;
 
 export interface PlayerPrefs {
   doubleTapSec: DoubleTapSec;
@@ -55,9 +58,11 @@ export async function readResumeRewind(db: SQLiteDatabase): Promise<boolean> {
   }
 }
 
+/** Any whole number of seconds from 0 (off) to MAX_INTRO_SEC; anything else is the default. */
 export function parseSkipIntroSec(value: string | null): SkipIntroSec {
-  return SKIP_INTRO_OPTIONS.find((option) => String(option) === value)
-    ?? DEFAULT_PLAYER_PREFS.skipIntroSec;
+  return value !== null && /^\d+$/.test(value) && Number(value) <= MAX_INTRO_SEC
+    ? Number(value)
+    : DEFAULT_PLAYER_PREFS.skipIntroSec;
 }
 
 export function shouldShowSkipIntro(
