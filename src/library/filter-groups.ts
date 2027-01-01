@@ -2,12 +2,6 @@ import type { ProgressMap } from '@/db/progress-repo';
 import type { Group, LibraryVideo } from './types';
 import { groupWatched } from './watch-state';
 
-export function filterGroups(groups: Group[], query: string): Group[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return groups;
-  return groups.filter((g) => g.title.toLowerCase().includes(q));
-}
-
 export type WatchFilter = 'all' | 'in-progress' | 'unwatched';
 
 export function filterGroupsByWatchState(

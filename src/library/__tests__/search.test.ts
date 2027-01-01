@@ -33,6 +33,12 @@ describe('searchLibrary', () => {
     expect(run('ston le')).toEqual({ groups: ['Boston Legal'], episodes: [] });
   });
 
+  it('finds shows from the first letter, in any case', () => {
+    expect(run('BO').groups).toEqual(['Boston Legal']);
+    expect(run('e').groups).toEqual(['Boston Legal', 'Greys Anatomy', 'Heat']);
+    expect(run('zzz')).toEqual({ groups: [], episodes: [] });
+  });
+
   it('finds an episode by its name', () => {
     expect(run('head cases')).toEqual({
       groups: [], episodes: ['Boston.Legal.S01E01.Head.Cases.720p.x265.mkv'],
