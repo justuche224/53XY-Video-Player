@@ -5,7 +5,9 @@ import {
   introMarkLabel,
   introTimesValid,
   isValidIntroLength,
+  showRestingSkipIntro,
   skipIntroAction,
+  subtitlesLifted,
 } from '../intro';
 
 describe('skipIntroAction, marked', () => {
@@ -84,4 +86,25 @@ it.each([[1, true], [600, true], [0, false], [601, false], [1.5, false], [null, 
 it('labels marks', () => {
   expect(introMarkLabel(130, 85)).toBe('Intro 2:10 – 3:35');
   expect(introMarkLabel(130, 0)).toBe('Intro at 2:10 · skip off');
+});
+
+describe('resting pill and subtitle lift', () => {
+  it.each([
+    [{ targetSec: 215 }, true, false, true],
+    [{ targetSec: 215 }, true, true, false],
+    [{ targetSec: 215 }, false, false, false],
+    [null, true, false, false],
+  ] as const)('showRestingSkipIntro(%o, marked=%s, controls=%s) is %s', (action, marked, controls, expected) => {
+    expect(showRestingSkipIntro(action, marked, controls)).toBe(expected);
+  });
+
+  it.each([
+    [true, false, false, true],
+    [false, false, true, true],
+    [false, false, false, false],
+    [true, true, false, false],
+    [false, true, true, false],
+  ] as const)('subtitlesLifted(controls=%s, locked=%s, restingPill=%s) is %s', (controls, locked, resting, expected) => {
+    expect(subtitlesLifted(controls, locked, resting)).toBe(expected);
+  });
 });

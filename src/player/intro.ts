@@ -59,3 +59,17 @@ export function introMarkLabel(startSec: number, lengthSec: number): string {
     ? `Intro ${formatTime(startSec)} – ${formatTime(startSec + lengthSec)}`
     : `Intro at ${formatTime(startSec)} · skip off`;
 }
+
+/** A marked intro's pill shows without the chrome; with the chrome up, the copy above the bottom bar is used. */
+export function showRestingSkipIntro(
+  action: { targetSec: number } | null,
+  marked: boolean,
+  controlsVisible: boolean,
+): boolean {
+  return action !== null && marked && !controlsVisible;
+}
+
+/** Subtitles lift to clear the bottom bar, and the resting Skip Intro pill, which sits on their resting baseline. */
+export function subtitlesLifted(controlsVisible: boolean, locked: boolean, restingSkipIntro: boolean): boolean {
+  return (controlsVisible || restingSkipIntro) && !locked;
+}

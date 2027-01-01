@@ -39,7 +39,7 @@ import {
   cycleMode, isDisplayMode, maxPinchScale, modeLabel, restingScale, snapZoom,
   type DisplayMode, type ZoomState,
 } from '@/player/zoom';
-import { introMarkFits, skipIntroAction } from '@/player/intro';
+import { introMarkFits, showRestingSkipIntro, skipIntroAction, subtitlesLifted } from '@/player/intro';
 import { readResumeRewind } from '@/player/player-prefs';
 import { positionToStoreSec, resumeTargetMs, shouldResume, type ResumeGap } from '@/player/resume';
 import {
@@ -341,6 +341,7 @@ export default function PlayerScreen() {
 
   // ── Controls visibility (lifted from ControlsOverlay) ───────────────────
   const [controlsVisible, setControlsVisible] = useState(true);
+  const restingSkipIntro = showRestingSkipIntro(introAction, introMarked, controlsVisible);
   // Ref mirror so gesture callbacks (closed over at creation) always read the
   // latest value without needing to be recreated on every visibility change.
   const controlsVisibleRef = useRef(true);
@@ -2034,7 +2035,7 @@ export default function PlayerScreen() {
           text={subtitles.activeText}
           secondaryText={subtitles.secondaryText}
           styleConfig={subtitleStyle.style}
-          lifted={controlsVisible && !locked}
+          lifted={subtitlesLifted(controlsVisible, locked, restingSkipIntro)}
         />
       )}
 
@@ -2140,7 +2141,7 @@ export default function PlayerScreen() {
                 autoplay card below: inside PlayerGestures for the gesture
                 relation, outside ControlsOverlay so it is not faded out. When
                 the chrome is up, the copy above the bottom bar takes over. */}
-            {introMarked && introAction !== null && !controlsVisible && (
+            {restingSkipIntro && (
               <View
                 pointerEvents="box-none"
                 style={[

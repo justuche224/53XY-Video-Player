@@ -72,6 +72,7 @@ export function ClockFieldsDialog({
                 value={minutes[i] ?? ''}
                 onChangeText={update(setMinutes, i)}
                 keyboardType="number-pad"
+                disableFullscreenUI
                 placeholder="m"
                 placeholderTextColor={colors.onSurfaceVariant ?? '#888'}
                 style={inputStyle}
@@ -82,6 +83,7 @@ export function ClockFieldsDialog({
                 value={seconds[i] ?? ''}
                 onChangeText={update(setSeconds, i)}
                 keyboardType="number-pad"
+                disableFullscreenUI
                 maxLength={2}
                 placeholder="ss"
                 placeholderTextColor={colors.onSurfaceVariant ?? '#888'}

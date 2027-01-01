@@ -72,3 +72,10 @@ it('renders nothing when not visible', async () => {
   await renderDialog({ visible: false });
   expect(screen.queryByText('Intro times')).toBeNull();
 });
+
+it('keeps the dialog visible while typing in landscape (no full-screen keyboard)', async () => {
+  await renderDialog();
+  for (const label of ['Starts at minutes', 'Starts at seconds', 'Ends at minutes', 'Ends at seconds']) {
+    expect(screen.getByLabelText(label)).toHaveProp('disableFullscreenUI', true);
+  }
+});
