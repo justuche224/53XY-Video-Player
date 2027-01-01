@@ -1,5 +1,11 @@
 import { Directory, File, Paths } from 'expo-file-system';
 
+import {
+  ensureChildDirectory,
+  ensureChildFile,
+  EXTERNAL_STORAGE_ROOT,
+  replaceJsonFile,
+} from '@/lib/shared-files';
 import { fromManifestJson, toManifestJson } from './manifest';
 import type { MomentMove } from './migrate-moments';
 import { MANIFEST_FILENAME, SHARED_MOMENTS_DIR } from './moment-policy';
@@ -11,32 +17,6 @@ import type { Moment } from './types';
  * answer cannot change while the process lives.
  */
 let cachedDir: string | null = null;
-
-/** The always-present volume root that the shared Moments path hangs off. */
-const EXTERNAL_STORAGE_ROOT = 'file:///storage/emulated/0';
-
-/**
- * Creates `name` under `parent` if it isn't already there, and returns the
- * child directory either way.
- *
- * expo-file-system decides Android permission for a path outside the app
- * sandbox by calling `java.io.File(path).canRead()/canWrite()` — which is
- * false for a path that does not exist yet, and `MANAGE_EXTERNAL_STORAGE`
- * does not change that. So calling `.create()`/`.exists` on the not-yet-
- * created child itself always fails; creating it through the PARENT (which
- * does exist) is what actually works, including on a fresh install where
- * none of this exists yet.
- */
-function ensureChildDirectory(parent: Directory, name: string): Directory {
-  const child = new Directory(parent, name);
-  return child.exists ? child : parent.createDirectory(name);
-}
-
-/** Same reasoning as `ensureChildDirectory`, for a file instead of a directory. */
-function ensureChildFile(parent: Directory, name: string, mimeType: string | null): File {
-  const child = new File(parent, name);
-  return child.exists ? child : parent.createFile(name, mimeType);
-}
 
 /**
  * The shared 53XY/Moments directory, walked level by level from the volume
@@ -106,11 +86,7 @@ export function ensureMomentsDir(): string {
 }
 
 export function writeManifest(dir: string, moments: Moment[]): void {
-  const directory = new Directory(dir);
-  const tmp = ensureChildFile(directory, `${MANIFEST_FILENAME}.tmp`, 'application/json');
-  tmp.write(toManifestJson(moments));
-  const dest = ensureChildFile(directory, MANIFEST_FILENAME, 'application/json');
-  tmp.moveSync(dest, { overwrite: true });
+  replaceJsonFile(new Directory(dir), MANIFEST_FILENAME, toManifestJson(moments));
 }
 
 /** Empty when the manifest is absent, unreadable, or unparseable. */

@@ -129,10 +129,11 @@ describe('formatBytes', () => {
     expect(formatBytes(999)).toBe('999 B');
   });
 
-  it('scales to KB and MB with one decimal', () => {
+  it('scales to KB, MB and GB with one decimal', () => {
     expect(formatBytes(1024)).toBe('1.0 KB');
     expect(formatBytes(1024 * 1024)).toBe('1.0 MB');
     expect(formatBytes(Math.round(1024 * 1024 * 3.5))).toBe('3.5 MB');
+    expect(formatBytes(1024 * 1024 * 1024 * 14.2)).toBe('14.2 GB');
   });
 
   it('never renders a negative or non-finite size', () => {
