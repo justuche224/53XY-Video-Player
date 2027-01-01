@@ -42,6 +42,7 @@ The library will now turn with the phone. That is the December 15 landscape work
 - [ ] The next-episode card appears when the credits start, without a mark. `Cancel` keeps it away.
 - [ ] With Intro skip on `Off` in the show sheet, no pill appears.
 - [ ] A film with a credits chapter shows no card.
+- [ ] If you know an episode with a scene after its credits, and its chapters list both: it plays through to the end, even in a show with a credits mark. The show sheet says why.
 
 ## History that lasts
 
@@ -50,12 +51,15 @@ Use a video you can spare, long enough for your length filter to show it. Watch 
 - [ ] Move it to another folder in the Files app, then pull to refresh: same position, still in the playlist.
 - [ ] Delete it, refresh, copy it back, refresh: same again.
 - [ ] Delete a watched episode of a show you are in the middle of: the show stays on Home with the next episode you still have.
+- [ ] Delete all but one episode of a show whose speed you set: the last one still opens at that speed, and the show sheet is there.
 
 ## Backup
 
+Clearing the app's data also resets the theme, the filters and the hidden folders. They are not in this backup, so note them first. Saved Moments have their own `Restore from backup` in Settings → Player.
+
 - [ ] Settings → Storage & backup → `Back up now`: `Backed up N videos`, and the line above shows the time.
-- [ ] Copy `53XY/library-backup.json` somewhere safe, then clear the app's data in Android settings and open it again. History offers `Restore a backup`.
-- [ ] `Back up now` first warns that the file is from another install. Cancel it.
+- [ ] Copy `53XY/library-backup-dev.json` somewhere safe (the dev app has its own file), then clear the app's data in Android settings and open it again. History offers `Restore a backup`.
+- [ ] The page says daily backups are paused, and `Back up now` first warns that the file is from another install. Cancel it.
 - [ ] `Restore from backup` brings back history, playlists, groups and show settings. Doing it twice changes nothing.
 
 ## Free up space
@@ -81,6 +85,7 @@ This deletes the real files.
 - [ ] The speed button goes 1 → 1.25 → 1.5 → 1.75 → 2 → 0.5.
 - [ ] A Moment's picture is the frame that was on screen when you tapped.
 - [ ] Open a half-watched video and leave at once: its position is kept.
+- [ ] In a show with two audio languages, pick the second one. The next episode also plays in it, in picture-in-picture too.
 
 ## Nothing else broke
 
