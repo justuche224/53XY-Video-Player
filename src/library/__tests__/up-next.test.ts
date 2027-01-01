@@ -262,3 +262,36 @@ describe('newEpisodeIds', () => {
     expect(newEpisodeIds(groups, new Map([[ep1.id, finished]]), NOW)).toEqual(new Set());
   });
 });
+
+describe('episodes that are no longer on the phone', () => {
+  const onPhone = show('show', [ep4]);
+  const withGone = show('show', [ep1, ep2, ep3, ep4]);
+
+  it('keeps a show in Up Next after its watched episodes are deleted', () => {
+    const progress: ProgressMap = new Map([[ep2.id, finishedEarlier], [ep3.id, finished]]);
+    expect(buildUpNext([onPhone], progress, NOW, { withGone: [withGone] })).toEqual([
+      { group: onPhone, video: ep4, kind: 'next', percent: 0, isNew: false, lastPlayedAt: NOW },
+    ]);
+  });
+
+  it('never offers a deleted episode, even a half-watched one', () => {
+    const progress: ProgressMap = new Map([[ep3.id, entry(NOW, 0.4, false, 40_000)]]);
+    expect(buildUpNext([onPhone], progress, NOW, { withGone: [withGone] })).toMatchObject([
+      { video: ep4, kind: 'next' },
+    ]);
+    const earlierOnPhone = show('show', [ep1]);
+    expect(
+      buildUpNext([earlierOnPhone], progress, NOW, { withGone: [show('show', [ep1, ep3])] }),
+    ).toEqual([]);
+  });
+
+  it('marks a new episode of a show whose older episodes were deleted', () => {
+    const old = video('old', NOW - 90 * DAY_MS);
+    const fresh = video('fresh', NOW - DAY_MS);
+    const progress: ProgressMap = new Map([[old.id, finished]]);
+    expect(newEpisodeIds([show('show', [old, fresh])], progress, NOW)).toEqual(new Set(['fresh']));
+    expect(
+      buildUpNext([show('show', [fresh])], progress, NOW, { withGone: [show('show', [old, fresh])] }),
+    ).toMatchObject([{ video: fresh, isNew: true }]);
+  });
+});

@@ -97,7 +97,7 @@ export default function LibraryScreen() {
   const [progress, setProgress] = useState<ProgressMap>(new Map());
   const { status, refreshing, groups } = useLibrary(mode);
   const { groups: nameGroups } = useGroups('name');
-  const { videos, reload } = useLibraryData();
+  const { videos, groupsWithGone, reload } = useLibraryData();
   const libraryVideos = useMemo(() => groups.flatMap((group) => group.items), [groups]);
   const { requestVideoAccess } = useMediaAccess();
   const [resumeTarget, setResumeTarget] = useState<LibraryVideo | null>(null);
@@ -286,14 +286,15 @@ export default function LibraryScreen() {
   );
 
   const newIds = useMemo(
-    () => newEpisodeIds(nameGroups, progress, Date.now()),
-    [nameGroups, progress],
+    () => newEpisodeIds(groupsWithGone, progress, Date.now()),
+    [groupsWithGone, progress],
   );
   const upNext = useMemo(
     () => buildUpNext(nameGroups, progress, Date.now(), {
       excludeVideoId: heroKind === 'continue' ? heroVideo?.id ?? null : null,
+      withGone: groupsWithGone,
     }),
-    [nameGroups, progress, heroKind, heroVideo?.id],
+    [nameGroups, groupsWithGone, progress, heroKind, heroVideo?.id],
   );
 
   const openVideo = useCallback(

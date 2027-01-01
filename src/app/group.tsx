@@ -46,8 +46,7 @@ export default function GroupDetailScreen() {
   const insets = useSafeAreaInsets();
   const { key, mode } = useLocalSearchParams<{ key: string; mode: 'name' | 'folder' }>();
   const { groups, loading } = useGroups(mode === 'folder' ? 'folder' : 'name');
-  const { groups: nameGroups } = useGroups('name');
-  const { reload } = useLibraryData();
+  const { groupsWithGone, reload } = useLibraryData();
   const { skipIntroSec } = usePlayerPrefs();
   const [progress, setProgress] = useState<ProgressMap>(new Map());
   const [collapsedSeasons, setCollapsedSeasons] = useState<ReadonlySet<Season>>(new Set());
@@ -64,8 +63,8 @@ export default function GroupDetailScreen() {
   const show = group?.kind === 'name' && group.items.length >= 2 ? group : null;
   const showPrefs = useShowPrefs(showSheetVisible ? show?.key ?? null : null);
   const newIds = useMemo(
-    () => newEpisodeIds(nameGroups, progress, Date.now()),
-    [nameGroups, progress],
+    () => newEpisodeIds(groupsWithGone, progress, Date.now()),
+    [groupsWithGone, progress],
   );
   const seasonRows = useMemo(
     () => buildSeasonRows(group?.items ?? [], progress, collapsedSeasons),
