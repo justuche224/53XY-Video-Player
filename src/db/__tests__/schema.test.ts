@@ -116,10 +116,15 @@ describe('schema migrations', () => {
     );
   });
   it('migration 15 adds first_seen_at with an unknown timestamp by default', () => {
-    expect(LATEST_VERSION).toBe(15);
     const migration = MIGRATIONS.find((m) => m.version === 15);
     expect(migration?.up).toContain(
       'ALTER TABLE videos ADD COLUMN first_seen_at INTEGER NOT NULL DEFAULT 0',
     );
+  });
+
+  it('migration 16 adds intro_start_sec to show_prefs', () => {
+    expect(LATEST_VERSION).toBe(16);
+    const migration = MIGRATIONS.find((m) => m.version === 16);
+    expect(migration?.up).toContain('ALTER TABLE show_prefs ADD COLUMN intro_start_sec INTEGER');
   });
 });

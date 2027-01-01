@@ -10,6 +10,7 @@ import {
 const showKey = 'boston legal';
 const emptyRow = {
   intro_sec: null,
+  intro_start_sec: null,
   credits_sec: null,
   rate: null,
   audio_language: null,
@@ -42,6 +43,7 @@ describe('getShowPrefs', () => {
     expect(await getShowPrefs(db, showKey)).toEqual(EMPTY_SHOW_PREFS);
     expect(EMPTY_SHOW_PREFS).toEqual({
       introSec: null,
+      introStartSec: null,
       creditsSec: null,
       rate: null,
       audio: null,
@@ -70,6 +72,12 @@ describe('getShowPrefs', () => {
     });
   });
 
+  it('maps a stored intro start', async () => {
+    const { db, calls } = makeFakeDb({ ...emptyRow, intro_start_sec: 130 });
+    expect((await getShowPrefs(db, showKey)).introStartSec).toBe(130);
+    expect(calls[0].sql).toContain('intro_start_sec');
+  });
+
   it('returns null audio when all three audio fields are null', async () => {
     const { db } = makeFakeDb(emptyRow);
     expect((await getShowPrefs(db, showKey)).audio).toBeNull();
@@ -87,6 +95,20 @@ describe('patchShowPrefs', () => {
       /ON CONFLICT\(show_key\) DO UPDATE SET\s+rate = excluded\.rate,\s+updated_at = excluded\.updated_at\s*$/,
     );
     expect(params).toEqual(['boston legal', 1.25, 5]);
+  });
+
+  it('upserts an intro start and length together', async () => {
+    const { db, calls } = makeFakeDb();
+    await patchShowPrefs(db, showKey, { introStartSec: 130, introSec: 85 }, 5);
+    expect(calls[0].sql).toMatch(/\(show_key, intro_sec, intro_start_sec, updated_at\)/);
+    expect(calls[0].params).toEqual([showKey, 85, 130, 5]);
+  });
+
+  it('clears an intro start with null', async () => {
+    const { db, calls } = makeFakeDb();
+    await patchShowPrefs(db, showKey, { introStartSec: null }, 5);
+    expect(calls[0].sql).toMatch(/\(show_key, intro_start_sec, updated_at\)/);
+    expect(calls[0].params).toEqual([showKey, null, 5]);
   });
 
   it.each([

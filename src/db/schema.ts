@@ -170,6 +170,11 @@ export const MIGRATIONS: Migration[] = [
     version: 15,
     up: `ALTER TABLE videos ADD COLUMN first_seen_at INTEGER NOT NULL DEFAULT 0;`,
   },
+  {
+    version: 16,
+    // Where a show's intro starts, in seconds; NULL = not marked.
+    up: `ALTER TABLE show_prefs ADD COLUMN intro_start_sec INTEGER;`,
+  },
 ];
 
-export const LATEST_VERSION = 15;
+export const LATEST_VERSION = 16;

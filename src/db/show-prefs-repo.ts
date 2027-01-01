@@ -9,6 +9,7 @@ export interface TrackMemory {
 
 export interface ShowPrefs {
   introSec: number | null; // null = global, 0 = off
+  introStartSec: number | null; // null = no intro mark
   creditsSec: number | null; // seconds before the end
   rate: number | null;
   audio: TrackMemory | null;
@@ -19,6 +20,7 @@ export interface ShowPrefs {
 
 export const EMPTY_SHOW_PREFS: Readonly<ShowPrefs> = Object.freeze({
   introSec: null,
+  introStartSec: null,
   creditsSec: null,
   rate: null,
   audio: null,
@@ -31,6 +33,7 @@ export type ShowPrefsPatch = Partial<Omit<ShowPrefs, 'creditsNudges'>>;
 
 interface ShowPrefsRow {
   intro_sec: number | null;
+  intro_start_sec: number | null;
   credits_sec: number | null;
   rate: number | null;
   audio_language: string | null;
@@ -55,7 +58,7 @@ function readTrack(
 
 export async function getShowPrefs(db: SQLiteDatabase, showKey: string): Promise<ShowPrefs> {
   const row = await db.getFirstAsync<ShowPrefsRow>(
-    `SELECT intro_sec, credits_sec, rate, audio_language, audio_name, audio_index,
+    `SELECT intro_sec, intro_start_sec, credits_sec, rate, audio_language, audio_name, audio_index,
             subtitle_language, subtitle_name, subtitle_index, display_mode, credits_nudges
      FROM show_prefs WHERE show_key = ?`,
     [showKey],
@@ -64,6 +67,7 @@ export async function getShowPrefs(db: SQLiteDatabase, showKey: string): Promise
 
   return {
     introSec: row.intro_sec,
+    introStartSec: row.intro_start_sec,
     creditsSec: row.credits_sec,
     rate: row.rate,
     audio: readTrack(row.audio_language, row.audio_name, row.audio_index),
@@ -90,6 +94,7 @@ export async function patchShowPrefs(
   }
 
   if (patch.introSec !== undefined) addColumns({ intro_sec: patch.introSec });
+  if (patch.introStartSec !== undefined) addColumns({ intro_start_sec: patch.introStartSec });
   if (patch.creditsSec !== undefined) addColumns({ credits_sec: patch.creditsSec });
   if (patch.rate !== undefined) addColumns({ rate: patch.rate });
   if (patch.audio !== undefined) {
