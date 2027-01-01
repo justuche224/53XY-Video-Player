@@ -50,12 +50,24 @@ export function buildUpNext(
   nameGroups: Group[],
   progress: ProgressMap,
   nowMs: number,
-  opts?: { excludeVideoId?: string | null },
+  opts?: {
+    excludeVideoId?: string | null;
+    /**
+     * The same groups with episodes that are no longer on the phone added back.
+     * They say how far into the show you are — deleting what you have watched
+     * must not drop it from the shelf — but are never offered themselves.
+     */
+    withGone?: Group[];
+  },
 ): UpNextItem[] {
-  const newIds = newEpisodeIds(nameGroups, progress, nowMs);
+  const groups = opts?.withGone ?? nameGroups;
+  const newIds = newEpisodeIds(groups, progress, nowMs);
+  const groupOnPhone = new Map(
+    nameGroups.flatMap((group) => group.items.map(({ id }) => [id, group] as const)),
+  );
   const items: UpNextItem[] = [];
 
-  for (const group of nameGroups) {
+  for (const group of groups) {
     if (!isShow(group)) continue;
 
     let latest: { index: number; entry: ProgressEntry } | undefined;
@@ -69,14 +81,18 @@ export function buildUpNext(
     if (!latest || nowMs - latest.entry.lastPlayedAt > UP_NEXT_STALE_MS) continue;
 
     const { lastPlayedAt, positionMs, percent } = latest.entry;
-    const resume = shouldResume(positionMs, percent);
+    const resume =
+      groupOnPhone.has(group.items[latest.index].id) && shouldResume(positionMs, percent);
     const video = resume
       ? group.items[latest.index]
-      : group.items.find((item, index) => index >= latest.index && !progress.get(item.id)?.completed);
+      : group.items.find(
+          (item, index) =>
+            index >= latest.index && groupOnPhone.has(item.id) && !progress.get(item.id)?.completed,
+        );
 
     if (video && video.id !== opts?.excludeVideoId) {
       items.push({
-        group,
+        group: groupOnPhone.get(video.id)!,
         video,
         kind: resume ? 'continue' : 'next',
         percent: resume ? percent : 0,

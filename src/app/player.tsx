@@ -6,7 +6,7 @@ import * as Brightness from 'expo-brightness';
 import * as Haptics from 'expo-haptics';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { StatusBar } from 'expo-status-bar';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { VideoView } from 'expo-video';
 import type { SubtitleTrack, AudioTrack, TimeUpdateEventPayload, VideoPlayer } from 'expo-video';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -16,6 +16,9 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
+import { chapterMarks } from '@/chapters/chapter-marks';
+import type { Chapter } from '@/chapters/mkv-chapters';
+import { useChapters } from '@/chapters/use-chapters';
 import {
   EMBEDDED_SUBTITLE_OFF,
   getDisplayMode,
@@ -29,7 +32,7 @@ import {
 } from '@/db/progress-repo';
 import { EMPTY_SHOW_PREFS, getShowPrefs } from '@/db/show-prefs-repo';
 import { getMomentsForVideo } from '@/db/moments-repo';
-import { buildProgress, shouldWrite } from '@/player/progress-writer';
+import { buildProgress, knownLengthSec, shouldWrite } from '@/player/progress-writer';
 import { abLoopFractions, advanceAbLoop, loopBackTarget, type AbLoopState } from '@/player/ab-loop';
 import { formatTime } from '@/player/format-time';
 import { markerFractions } from '@/player/moment-markers';
@@ -39,7 +42,9 @@ import {
   cycleMode, isDisplayMode, maxPinchScale, modeLabel, restingScale, snapZoom,
   type DisplayMode, type ZoomState,
 } from '@/player/zoom';
-import { introMarkFits, showRestingSkipIntro, skipIntroAction, subtitlesLifted } from '@/player/intro';
+import {
+  introMarkFits, resolveIntroMark, showRestingSkipIntro, skipIntroAction, subtitlesLifted,
+} from '@/player/intro';
 import { readResumeRewind } from '@/player/player-prefs';
 import { positionToStoreSec, resumeTargetMs, shouldResume, type ResumeGap } from '@/player/resume';
 import {
@@ -61,12 +66,15 @@ import { useAutoplayNext } from '@/player/use-autoplay-next';
 import { usePlayerPrefs } from '@/player/use-player-prefs';
 import {
   appliedSummary, decideEmbeddedSubtitle, matchTrack, resolveDisplayMode,
-  resolveIntroSec, resolveRate, resolveShowKey, toTrackMemory,
+  resolveIntroSec, resolveRate, toTrackMemory,
 } from '@/player/show-prefs';
+import { useShow } from '@/player/use-show';
 import { useShowPrefs } from '@/player/use-show-prefs';
 import { usePreviewStrip } from '@/player/use-preview-strip';
-import { shouldAutoplayNext, AUTOPLAY_COUNTDOWN_SEC } from '@/player/autoplay-next';
-import { captureCreditsSec, creditsMarkSec, shouldNudgeCredits, shouldShowCreditsCard } from '@/player/credits';
+import { shouldAdvanceInPiP, shouldAutoplayNext, AUTOPLAY_COUNTDOWN_SEC } from '@/player/autoplay-next';
+import {
+  captureCreditsSec, creditsMarkSec, resolveCreditsSec, shouldNudgeCredits, shouldShowCreditsCard,
+} from '@/player/credits';
 import { badgeMinutes, fadeVolume, remainingSec, type SleepTimer } from '@/player/sleep-timer';
 import { parseEpisode } from '@/library/parse-episode';
 import { formatEpisodeLabel } from '@/library/episode-label';
@@ -87,7 +95,7 @@ import { CenterControls } from '@/components/player/center-controls';
 import { BottomBar } from '@/components/player/bottom-bar';
 import { ResumeSnackbar } from '@/components/player/resume-snackbar';
 import { AudioNotice } from '@/components/player/audio-notice';
-import { matchPlayableTrack } from '@/player/audio-support';
+import { restoreAudio } from '@/player/audio-support';
 import { useAudioNotice } from '@/player/use-audio-notice';
 import { TracksSheet } from '@/components/player/tracks-sheet';
 import { LockOverlay } from '@/components/player/lock-overlay';
@@ -101,6 +109,8 @@ import { ChromeButton } from '@/components/player/chrome-button';
 import { SystemVolume } from '@/native/system-volume';
 import { deviceLanguage, useSubtitles } from '@/subtitles/use-subtitles';
 import { useSubtitleStyle } from '@/subtitles/use-subtitle-style';
+import { EmbeddedSubtitleOverlay } from '@/components/player/embedded-subtitle-overlay';
+import { PlaybackErrorCard } from '@/components/player/playback-error-card';
 import { SubtitleOverlay } from '@/components/player/subtitle-overlay';
 import { SubtitleDelayBar } from '@/components/player/subtitle-delay-bar';
 import { SubtitleSearchSheet } from '@/components/player/subtitle-search-sheet';
@@ -109,6 +119,8 @@ import { MomentSnackbar } from '@/components/player/moment-snackbar';
 import { MomentsStorageSheet } from '@/components/moments-storage-sheet';
 import { useCaptureMoment, useMigrateMoments, useUpdateMomentNote } from '@/moments/use-capture-moment';
 import { useEmbeddedCue } from '@/player/use-embedded-cue';
+import { usePlaybackFailure } from '@/player/use-playback-failure';
+import { useSwitchablePlayer } from '@/player/use-switchable-player';
 import { momentsDirIsShared, invalidateMomentsDir } from '@/moments/storage';
 import { getSetting, setSetting } from '@/db/settings-repo';
 import { openAllFilesAccessSettings } from '@/subtitles/storage-access';
@@ -164,12 +176,7 @@ export default function PlayerScreen() {
   // ── Group / playlist ────────────────────────────────────────────────────
   const groupMode = mode === 'folder' ? 'folder' : 'name';
   const { groups } = useGroups(groupMode);
-  const nameGroups = useGroups('name').groups;
-  const showKey = useMemo(
-    () => isExternal ? null : resolveShowKey(videoId, nameGroups),
-    [isExternal, videoId, nameGroups],
-  );
-  const showTitle = nameGroups.find((g) => g.kind === 'name' && g.key === showKey)?.title ?? null;
+  const { showKey, showTitle } = useShow(isExternal ? null : videoId);
   const showPrefs = useShowPrefs(showKey);
   const { loadedKey, patch: patchShow } = showPrefs;
 
@@ -256,7 +263,7 @@ export default function PlayerScreen() {
   const [rate, setRate] = useState(1);
   const preShowRateRef = useRef<number | null>(null);
   const showRateAppliedRef = useRef(false);
-  const player = useVideoPlayer(source, (p) => {
+  const { player, keepPlayerFor, switchingRef } = useSwitchablePlayer(source, (p) => {
     p.playbackRate = rememberSpeed ? rate : 1;
     p.timeUpdateEventInterval = 1;
     // Keep voices natural at >1× speed instead of chipmunk pitch.
@@ -271,6 +278,7 @@ export default function PlayerScreen() {
   // Embedded subtitle cues, kept in a ref rather than state — see the hook.
   const embeddedCueRef = useEmbeddedCue(player);
   const audioBoost = useAudioBoost(player);
+  const failureReason = usePlaybackFailure(player, uri);
 
   const { backgroundPlay } = useBackgroundPlay();
   const { pictureInPicture } = usePictureInPicture();
@@ -284,6 +292,12 @@ export default function PlayerScreen() {
   const playingRef = useRef(playing);
   const [screenFocused, setScreenFocused] = useState(true);
   const [inPiP, setInPiP] = useState(false);
+  // For the playToEnd listener, which binds once per player.
+  const inPiPRef = useRef(false);
+  const handlePictureInPicture = useCallback((on: boolean) => {
+    inPiPRef.current = on;
+    setInPiP(on);
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -311,10 +325,13 @@ export default function PlayerScreen() {
   const [abLoop, setAbLoop] = useState<AbLoopState>({ kind: 'off' });
   const abLoopRef = useRef(abLoop);
   const [skipIntroDismissed, setSkipIntroDismissed] = useState(false);
+  const chapters = useChapters(uri);
+  const fileMarks = useMemo(() => chapterMarks(chapters, durationSec), [chapters, durationSec]);
+  const introMark = resolveIntroMark(fileMarks.intro, showPrefs.prefs.introStartSec, introSec);
   const introAction = skipIntroAction(
-    positionSec, durationSec, showPrefs.prefs.introStartSec, introSec, skipIntroDismissed,
+    positionSec, durationSec, introMark.startSec, introMark.lengthSec, skipIntroDismissed,
   );
-  const introMarked = introMarkFits(durationSec, showPrefs.prefs.introStartSec, introSec);
+  const introMarked = introMarkFits(durationSec, introMark.startSec, introMark.lengthSec);
 
   // ── Tracks state ─────────────────────────────────────────────────────────
   const [subtitleTracks, setSubtitleTracks] = useState<SubtitleTrack[]>([]);
@@ -341,6 +358,7 @@ export default function PlayerScreen() {
 
   // ── Controls visibility (lifted from ControlsOverlay) ───────────────────
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [scrubbing, setScrubbing] = useState(false);
   const restingSkipIntro = showRestingSkipIntro(introAction, introMarked, controlsVisible);
   // Ref mirror so gesture callbacks (closed over at creation) always read the
   // latest value without needing to be recreated on every visibility change.
@@ -437,6 +455,10 @@ export default function PlayerScreen() {
   const resumeGapRef = useRef<ResumeGap | null>(null);
   const creditsSecRef = useRef<number | null>(null);
   creditsSecRef.current = showKey !== null && loadedKey === showKey ? showPrefs.prefs.creditsSec : null;
+  // An episode's own credits chapter beats the show's mark. Only shows go on
+  // to a next episode from their credits, so a film's are left alone.
+  const episodeChaptersRef = useRef<Chapter[]>([]);
+  episodeChaptersRef.current = showKey !== null ? chapters : [];
   const [sleepTimer, setSleepTimer] = useState<SleepTimer | null>(null);
   const [sleepRemainingSec, setSleepRemainingSec] = useState<number | null>(null);
   const [sleepSheetVisible, setSleepSheetVisible] = useState(false);
@@ -459,6 +481,7 @@ export default function PlayerScreen() {
   const autoplayEnabledRef = useRef(true);
   const nextRef = useRef<LibraryVideo | null>(null);
   const sleepTimerRef = useRef<SleepTimer | null>(null);
+  const sleepTickRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     autoplayEnabledRef.current = autoplayNext;
   }, [autoplayNext]);
@@ -474,6 +497,10 @@ export default function PlayerScreen() {
   // video. Kept in sync by the resume effect below.
   const currentVideoIdRef = useRef<string>(videoId);
   const skipFlushForRef = useRef<string | null>(null);
+  // The video whose saved position has been looked up. Until then the cached
+  // position is a placeholder 0, and storing it would wipe the real one: a
+  // quick in-and-out used to restart the video from the beginning.
+  const progressReadyForRef = useRef<string | null>(null);
   // Latest position/duration (seconds), cached from timeUpdate/seek so a flush
   // never has to read the player — which may already be released on unmount.
   const lastPositionSecRef = useRef<number>(0);
@@ -493,6 +520,10 @@ export default function PlayerScreen() {
   // cleanup after expo-video has released the shared player object.
   const flushProgress = useCallback(() => {
     if (!canPersistRef.current || skipFlushForRef.current === currentVideoIdRef.current) return;
+    if (progressReadyForRef.current !== currentVideoIdRef.current) return;
+    // Still 0: nothing has loaded, or it never will. There is no progress to
+    // save, and a row without a length would reset the saved percentage.
+    if (lastDurationSecRef.current === 0) return;
     const positionMs = positionToStoreSec(lastPositionSecRef.current, resumeGapRef.current) * 1000;
     const durationMs = lastDurationSecRef.current > 0 ? lastDurationSecRef.current * 1000 : null;
     upsertProgress(
@@ -515,7 +546,8 @@ export default function PlayerScreen() {
   // ── Resume + start playback whenever the player is (re)created ──────────
   // expo-video recreates the player whenever `uri` changes (i.e. on every
   // prev/next switch), so keying on [player, videoId] re-runs resume against
-  // the new player; the subscription effects below likewise re-bind to it.
+  // the new player; the subscription effects below likewise re-bind to it. In
+  // picture-in-picture the player stays and only videoId changes.
   useEffect(() => {
     // Echo run from this same effect clearing `startMs` a moment ago (see the
     // guard's declaration above) — this video already got its position from
@@ -533,6 +565,8 @@ export default function PlayerScreen() {
     // the first timeUpdate doesn't flush stale values under the new video id.
     lastPositionSecRef.current = 0;
     lastDurationSecRef.current = 0;
+    progressReadyForRef.current = null;
+    setResumeCheckedPlayer(null);
 
     // Start playback immediately — do NOT wait on the DB. Gating play() behind
     // getProgressMap (serialized on the SQLite connection) was the main cause of
@@ -554,6 +588,7 @@ export default function PlayerScreen() {
       openingSeekSecRef.current = startAtMs / 1000;
       lastPositionSecRef.current = startAtMs / 1000;
       resumeGapRef.current = null;
+      progressReadyForRef.current = videoId;
       setResumeCheckedPlayer(player);
       honoredStartForRef.current = videoId;
       router.setParams({ startMs: '' });
@@ -561,6 +596,7 @@ export default function PlayerScreen() {
     }
 
     if (!canPersistRef.current) {
+      progressReadyForRef.current = videoId;
       setResumeCheckedPlayer(player);
       return;
     }
@@ -591,7 +627,10 @@ export default function PlayerScreen() {
       } catch {
         // Progress lookup failed — playback already started; nothing to resume.
       } finally {
-        if (!cancelled) setResumeCheckedPlayer(player);
+        if (!cancelled) {
+          progressReadyForRef.current = videoId;
+          setResumeCheckedPlayer(player);
+        }
       }
     })();
     return () => {
@@ -768,6 +807,10 @@ export default function PlayerScreen() {
     const subscription = player.addListener(
       'timeUpdate',
       (payload: TimeUpdateEventPayload) => {
+        // JS timers stop while the app is off screen; this event doesn't.
+        if (AppState.currentState !== 'active') sleepTickRef.current?.();
+        // Still the old file's clock: its end would mark the new video watched.
+        if (switchingRef.current) return;
         if (skipFlushForRef.current === currentVideoIdRef.current) return;
         if (loopBackTarget(abLoopRef.current, payload.currentTime) !== null && checkAbLoop()) return;
         setPositionSec(payload.currentTime);
@@ -781,13 +824,16 @@ export default function PlayerScreen() {
           setReplayLineActive(false);
           disableReplaySourceRef.current(replayTick.disable);
         }
-        if (player.duration) {
-          setDurationSec(player.duration);
-          lastDurationSecRef.current = player.duration;
+        const lengthSec = knownLengthSec(player.duration);
+        if (lengthSec !== null) {
+          setDurationSec(lengthSec);
+          lastDurationSecRef.current = lengthSec;
         }
 
         const duration = lastDurationSecRef.current;
-        const creditsSec = creditsSecRef.current;
+        const creditsSec = resolveCreditsSec(
+          chapterMarks(episodeChaptersRef.current, duration), creditsSecRef.current, duration,
+        );
         const mark = creditsMarkSec(duration, creditsSec);
         const openingSeek = openingSeekSecRef.current;
         if (mark !== null && openingSeek !== null && openingSeek >= mark) {
@@ -816,10 +862,11 @@ export default function PlayerScreen() {
         }
 
         if (!player.playing || !canPersistRef.current) return;
+        if (progressReadyForRef.current !== currentVideoIdRef.current) return;
         const nowMs = Date.now();
         if (shouldWrite(lastWriteRef.current, nowMs)) {
           const positionMs = positionToStoreSec(payload.currentTime, resumeGapRef.current) * 1000;
-          const durationMs = player.duration ? player.duration * 1000 : null;
+          const durationMs = lengthSec === null ? null : lengthSec * 1000;
           upsertProgress(
             db,
             currentVideoIdRef.current,
@@ -833,7 +880,7 @@ export default function PlayerScreen() {
     return () => {
       subscription.remove();
     };
-  }, [player, db, checkAbLoop, resumeCheckedPlayer]);
+  }, [player, db, checkAbLoop, resumeCheckedPlayer, switchingRef]);
 
   // playingChange: flush on pause + sync playing state
   useEffect(() => {
@@ -912,8 +959,9 @@ export default function PlayerScreen() {
   const updateMomentNote = useUpdateMomentNote();
   const migrateMoments = useMigrateMoments();
 
-  // Position comes from the cached ref, never player.currentTime: expo-video
-  // can have released the shared object, and reading through it throws.
+  // The live clock, not the cached position: that one is up to a second old,
+  // enough to save a different shot from the one on screen. The cache is only
+  // the fallback for a player released under us, where reading throws.
   //
   // `exact: true` decodes forward from the preceding keyframe and can take
   // seconds on a large 4K HEVC file. captureInFlightRef guards against a
@@ -926,6 +974,10 @@ export default function PlayerScreen() {
     if (!video) return;
 
     captureInFlightRef.current = true;
+    let positionNowSec = lastPositionSecRef.current;
+    ignoreIfReleased(() => {
+      if (Number.isFinite(player.currentTime)) positionNowSec = player.currentTime;
+    }, 'captureMoment');
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     try {
       const moment = await captureMoment({
@@ -936,7 +988,7 @@ export default function PlayerScreen() {
           folder: video.folder,
           durationMs: video.durationMs,
         },
-        positionMs: Math.round(lastPositionSecRef.current * 1000),
+        positionMs: Math.round(positionNowSec * 1000),
         // External sidecar cues come from our own parser; embedded cues come
         // from ExoPlayer via the patched subtitleCueChange event. Only one can
         // be active at a time, so first non-empty wins.
@@ -967,7 +1019,7 @@ export default function PlayerScreen() {
     } finally {
       captureInFlightRef.current = false;
     }
-  }, [isExternal, captureMoment, videoId, subtitles.activeText, showToast, db]);
+  }, [isExternal, captureMoment, videoId, player, subtitles.activeText, showToast, db]);
 
   const handleSaveNote = useCallback(
     (note: string) => {
@@ -1018,6 +1070,10 @@ export default function PlayerScreen() {
   }, [subtitleSearchVisible, player]);
 
   // ── End of video: sleep timer, then A–B loop, then autoplay ───────────────
+  const navigateRef = useRef(handleNavigateTo);
+  useEffect(() => {
+    navigateRef.current = handleNavigateTo;
+  });
   useEffect(() => {
     const sub = player.addListener('playToEnd', () => {
       // Ends the replay-line subtitles like a seek: replaying from the end
@@ -1029,6 +1085,21 @@ export default function PlayerScreen() {
         // Playback already stopped at the end; just disarm and report.
         setSleepTimer(null);
         showToast('Sleep timer paused playback');
+        return;
+      }
+      // Picture-in-picture: on to the next one at once. No countdown, because JS
+      // timers stop there, and no new player (see useSwitchablePlayer).
+      if (inPiPRef.current) {
+        const target = nextRef.current;
+        if (target && shouldAdvanceInPiP({
+          hasNext: true,
+          enabled: autoplayEnabledRef.current,
+          sleepTimer: sleepTimerRef.current,
+          abLoopActive: abLoopRef.current.kind === 'active',
+          nowMs: Date.now(),
+        })) {
+          navigateRef.current(target, { keepPlayer: true });
+        }
         return;
       }
       // Backgrounded ends (background-audio mode) don't auto-advance: the card
@@ -1101,7 +1172,13 @@ export default function PlayerScreen() {
     };
     tick();
     const iv = setInterval(tick, 1000);
-    return () => clearInterval(iv);
+    // The interval stops while the app is off screen, so playback kept going past
+    // the timer there. timeUpdate runs this instead.
+    sleepTickRef.current = tick;
+    return () => {
+      clearInterval(iv);
+      sleepTickRef.current = null;
+    };
   }, [sleepTimer, player, showToast]);
 
   // Flush on AppState → background
@@ -1186,7 +1263,8 @@ export default function PlayerScreen() {
   }
 
   useEffect(() => {
-    // Next/prev recreates the player and starts a fresh restore.
+    // Next/prev recreates the player and starts a fresh restore. So does a new
+    // video in the same player, hence videoId below.
     let cancelled = false;
     subtitleRestoreStartedRef.current = false;
     audioRestoreStartedRef.current = false;
@@ -1272,17 +1350,9 @@ export default function PlayerScreen() {
           if (cancelled || userSelectedAudioRef.current || !prefs.audio) return;
           // Never an unplayable track (silence): a playable one in the
           // remembered language, else the player's own choice.
-          const track = matchPlayableTrack(tracks, prefs.audio);
-          if (!track) return;
+          const memory = prefs.audio;
           ignoreIfReleased(() => {
-            const active = player.audioTrack;
-            if (active && (track.id !== undefined
-              ? active.id === track.id
-              : active.language === track.language && active.name === track.name && active.label === track.label)) {
-              return;
-            }
-            player.audioTrack = track;
-            audioLabel = track.label || track.language || track.name || null;
+            audioLabel = restoreAudio(player, tracks, memory);
           }, 'restoreAudio');
         })
         .catch(() => {})
@@ -1306,7 +1376,7 @@ export default function PlayerScreen() {
       sub3.remove();
       sub4.remove();
     };
-  }, [player, db]);
+  }, [player, db, videoId]);
 
   useEffect(() => {
     if (appliedToastShownRef.current || !showTitle || loadedKey !== showKey ||
@@ -1516,8 +1586,8 @@ export default function PlayerScreen() {
     const action = skipIntroAction(
       lastPositionSecRef.current,
       lastDurationSecRef.current,
-      showPrefs.prefs.introStartSec,
-      introSec,
+      introMark.startSec,
+      introMark.lengthSec,
       skipIntroDismissed,
     );
     if (action === null) return;
@@ -1833,7 +1903,12 @@ export default function PlayerScreen() {
   // ── Next / Prev handlers ─────────────────────────────────────────────────
   function handleNavigateTo(
     target: { id: string; uri: string; filename: string },
-    opts?: { markCurrentPlayed?: boolean; creditsNudge?: PendingCreditsNudge },
+    opts?: {
+      markCurrentPlayed?: boolean;
+      creditsNudge?: PendingCreditsNudge;
+      /** Load it into the player already on screen (picture-in-picture). */
+      keepPlayer?: boolean;
+    },
   ) {
     if (opts?.markCurrentPlayed && canPersist) {
       const currentVideoId = currentVideoIdRef.current;
@@ -1866,8 +1941,10 @@ export default function PlayerScreen() {
     openingSeekSecRef.current = null;
     setAutoplayCountdown(null);
 
-    // Changing `uri` recreates the player (expo-video); the [player, videoId]
-    // effect then runs resume + play and the subscription effects re-bind.
+    // Changing `uri` recreates the player (expo-video) unless it is kept; the
+    // [player, videoId] effect then runs resume + play and the subscription
+    // effects re-bind.
+    keepPlayerFor(opts?.keepPlayer ? target.uri : null);
     router.setParams({ videoId: target.id, uri: target.uri, title: target.filename });
   }
 
@@ -1876,13 +1953,31 @@ export default function PlayerScreen() {
     const position = lastPositionSecRef.current;
     const duration = lastDurationSecRef.current;
     const candidate = showKey !== null && loadedKey === showKey &&
-      shouldNudgeCredits(position, duration, showPrefs.prefs)
+      shouldNudgeCredits(position, duration, showPrefs.prefs, fileMarks)
       ? captureCreditsSec(position, duration)
       : null;
     const nudge = showKey !== null && candidate !== null
       ? { showKey, creditsSec: candidate, targetId: next.id }
       : undefined;
     handleNavigateTo(next, { creditsNudge: nudge });
+  }
+
+  // ── "Try again" on a video that failed ───────────────────────────────────
+  function handleRetryPlayback() {
+    const position = lastPositionSecRef.current;
+    // The tracks arrive again as on a fresh open, and the saved choices with
+    // them. A loaded subtitle file is still in place, so it keeps its turn.
+    subtitleRestoreStartedRef.current = subtitles.active !== null;
+    audioRestoreStartedRef.current = false;
+    userSelectedSubtitleRef.current = false;
+    userSelectedAudioRef.current = false;
+    ignoreIfReleased(() => {
+      // Not replaceAsync: it detours through another native queue, so the seek
+      // below could run first and be lost.
+      player.replace(source, true);
+      if (position > 0) player.currentTime = position;
+      player.play();
+    }, 'retryPlayback');
   }
 
   // ── Scrub preview strip (lazy background generation) ─────────────────────
@@ -2020,16 +2115,18 @@ export default function PlayerScreen() {
             contentFit={zoomState.kind === 'mode' && zoomState.mode === 'stretch' ? 'fill' : 'contain'}
             allowsPictureInPicture={canUsePiP}
             startsPictureInPictureAutomatically={autoEnterPiP}
+            hidesTextSubtitles
             onFirstFrameRender={transition.onFirstFrameRender}
-            onPictureInPictureStart={() => setInPiP(true)}
-            onPictureInPictureStop={() => setInPiP(false)}
+            onPictureInPictureStart={() => handlePictureInPicture(true)}
+            onPictureInPictureStop={() => handlePictureInPicture(false)}
           />
         )}
       </Animated.View>
 
-      {/* Layer 1.5: External-subtitle text — above the video, below all chrome,
-          and rendered outside the locked/unlocked split below so it stays
-          visible while the screen is locked. */}
+      {/* Layer 1.5: Subtitle text — above the video, below all chrome, and
+          rendered outside the locked/unlocked split below so it stays visible
+          while the screen is locked. Outside the zoomed layer too, so Crop
+          can't cut it off. A loaded file wins over a built-in track. */}
       {!inPiP && (
         <SubtitleOverlay
           text={subtitles.activeText}
@@ -2038,6 +2135,12 @@ export default function PlayerScreen() {
           lifted={subtitlesLifted(controlsVisible, locked, restingSkipIntro)}
         />
       )}
+      <EmbeddedSubtitleOverlay
+        player={player}
+        hidden={inPiP || subtitles.active !== null}
+        styleConfig={subtitleStyle.style}
+        lifted={subtitlesLifted(controlsVisible, locked, restingSkipIntro)}
+      />
 
       {!inPiP && (locked ? (
         /* Locked: hide all chrome and gestures; only show the unlock overlay */
@@ -2062,7 +2165,7 @@ export default function PlayerScreen() {
           >
             {/* Layer 3: Chrome overlay — box-none so empty space falls through to gesture layer */}
             <ControlsOverlay
-              playing={playing && !showSheetVisible}
+              playing={playing && !showSheetVisible && !scrubbing}
               visible={controlsVisible}
               onAutoHide={handleAutoHide}
             >
@@ -2071,21 +2174,24 @@ export default function PlayerScreen() {
                 onBack={transition.dismiss}
                 right={topBarRight}
               />
-              <CenterControls
-                playing={playing}
-                isEnded={!playing && durationSec > 0 && positionSec >= durationSec - 0.5}
-                onToggle={handleTogglePlay}
-                onPrev={
-                  queue
-                    ? () => {
-                        if (prev) void handleNavigateTo(prev);
-                      }
-                    : undefined
-                }
-                onNext={queue ? handleNext : undefined}
-                hasPrev={prev !== null}
-                hasNext={next !== null}
-              />
+              {/* The failure card takes this spot. */}
+              {failureReason === null && (
+                <CenterControls
+                  playing={playing}
+                  isEnded={!playing && durationSec > 0 && positionSec >= durationSec - 0.5}
+                  onToggle={handleTogglePlay}
+                  onPrev={
+                    queue
+                      ? () => {
+                          if (prev) void handleNavigateTo(prev);
+                        }
+                      : undefined
+                  }
+                  onNext={queue ? handleNext : undefined}
+                  hasPrev={prev !== null}
+                  hasNext={next !== null}
+                />
+              )}
               <View pointerEvents="box-none">
                 {introAction !== null && (
                   <SkipIntroPill
@@ -2099,6 +2205,7 @@ export default function PlayerScreen() {
                   playing={playing}
                   rate={rate}
                   onSeek={handleUserSeek}
+                  onScrubbingChange={setScrubbing}
                   onCycleRate={handleUserRate}
                   previewFor={previewFor}
                   momentNoteFor={!isExternal && videoMoments.length > 0 ? momentNoteFor : undefined}
@@ -2206,6 +2313,19 @@ export default function PlayerScreen() {
               </View>
             )}
 
+            {/* Can't-play card: same placement rationale as the autoplay card. In
+                the middle, so the seek bar stays free: after a damaged stretch you
+                can move on and try again from there. */}
+            {failureReason !== null && (
+              <View style={styles.failureContainer} pointerEvents="box-none">
+                <PlaybackErrorCard
+                  reason={failureReason}
+                  onRetry={handleRetryPlayback}
+                  onPlayNext={next ? () => handleNavigateTo(next) : undefined}
+                />
+              </View>
+            )}
+
             {/* No-playable-audio banner: same placement rationale as the
                 autoplay card (gesture-arena relation for its close control,
                 persistent while chrome auto-hides). Inside the unlocked,
@@ -2270,6 +2390,7 @@ export default function PlayerScreen() {
                 positionSec: lastPositionSecRef.current,
                 durationSec: lastDurationSecRef.current,
               }}
+              fileMarks={fileMarks}
               labels={{
                 audio: showPrefs.prefs.audio
                   ? matchTrack(audioTracks, showPrefs.prefs.audio)?.label || null
@@ -2381,6 +2502,11 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     alignItems: 'center',
+  },
+  failureContainer: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   snackbarContainer: {
     position: 'absolute',

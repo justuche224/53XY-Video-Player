@@ -5,6 +5,7 @@ import {
   introMarkLabel,
   introTimesValid,
   isValidIntroLength,
+  resolveIntroMark,
   showRestingSkipIntro,
   skipIntroAction,
   subtitlesLifted,
@@ -37,6 +38,25 @@ describe('skipIntroAction, marked', () => {
 
   it('treats an unknown duration as not fitting', () => {
     expect(introMarkFits(0, 130, 85)).toBe(false);
+  });
+});
+
+describe('resolveIntroMark', () => {
+  const chapter = { startSec: 62, endSec: 92 };
+
+  it("uses the file's own intro over the show's mark", () => {
+    expect(resolveIntroMark(chapter, 130, 85)).toEqual({ startSec: 62, lengthSec: 30 });
+    expect(resolveIntroMark(chapter, null, 85)).toEqual({ startSec: 62, lengthSec: 30 });
+  });
+
+  it('keeps Off off', () => {
+    const { startSec, lengthSec } = resolveIntroMark(chapter, 130, 0);
+    expect(skipIntroAction(70, 1300, startSec, lengthSec, false)).toBeNull();
+  });
+
+  it("uses the show's mark when the file has none", () => {
+    expect(resolveIntroMark(null, 130, 85)).toEqual({ startSec: 130, lengthSec: 85 });
+    expect(resolveIntroMark(null, null, 85)).toEqual({ startSec: null, lengthSec: 85 });
   });
 });
 

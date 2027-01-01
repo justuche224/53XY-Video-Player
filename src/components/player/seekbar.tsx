@@ -31,6 +31,8 @@ interface SeekbarProps {
   /** 0-1 fractions marking saved moments. Presentational only — not interactive. */
   markers?: number[];
   loopRange?: { start: number; end: number | null } | null;
+  /** True while a finger drags the bar, so the controls can stay up. */
+  onScrubbingChange?: (scrubbing: boolean) => void;
 }
 
 export function Seekbar({
@@ -42,6 +44,7 @@ export function Seekbar({
   momentNoteFor,
   markers,
   loopRange,
+  onScrubbingChange,
 }: SeekbarProps) {
   const { colors } = useTheme();
   const canUseCompose = useCanUseCompose();
@@ -54,6 +57,15 @@ export function Seekbar({
   const [barWidthJs, setBarWidthJs] = useState(0);
   // Dragged fraction (null = not dragging) — drives the preview bubble.
   const [dragFraction, setDragFraction] = useState<number | null>(null);
+
+  // The cleanup also covers a bar that goes away mid-drag (locked, or in
+  // picture-in-picture), which would otherwise leave the controls up for good.
+  const scrubbing = dragFraction !== null;
+  useEffect(() => {
+    if (!scrubbing) return;
+    onScrubbingChange?.(true);
+    return () => onScrubbingChange?.(false);
+  }, [scrubbing, onScrubbingChange]);
 
   const isDragging = useSharedValue(false);
   const dragScale = useSharedValue(0);

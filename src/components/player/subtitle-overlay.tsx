@@ -12,7 +12,8 @@ import {
 export type { SubtitleSize };
 
 /**
- * External-subtitle text, drawn over the video.
+ * Subtitle text, drawn over the video: a loaded file's, or a built-in track's
+ * (see EmbeddedSubtitleOverlay).
  *
  * Player chrome, so fixed colours rather than Material You (HANDOFF §4).
  * pointerEvents none throughout: this must never enter touch dispatch or it

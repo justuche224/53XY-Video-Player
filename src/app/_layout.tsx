@@ -13,6 +13,7 @@ import { runMigrations } from '@/db/migrate';
 import { MIGRATIONS } from '@/db/schema';
 import { FilterSettingsProvider } from '@/library/filter-settings';
 import { GatedLibraryProvider } from '@/library/gated-library-provider';
+import { AutoBackup } from '@/backup/auto-backup';
 import { ThumbnailSweep } from '@/media/thumbnail-sweep';
 import { OnboardingGate } from '@/onboarding/onboarding-gate';
 import { OnboardingProvider, useOnboarding } from '@/onboarding/onboarding-provider';
@@ -194,6 +195,7 @@ function RootShell() {
       <LibraryOnboardingGate initialIntentResolved={initialIntentResolved} />
       <ThemedStatusBar />
       <ThumbnailSweep />
+      <AutoBackup />
       <Stack
         screenOptions={{
           headerShown: false,
@@ -218,6 +220,8 @@ function RootShell() {
         <Stack.Screen name="settings/player" />
         <Stack.Screen name="settings/library-filters" />
         <Stack.Screen name="settings/hidden-folders" />
+        <Stack.Screen name="settings/storage" />
+        <Stack.Screen name="free-space" />
         <Stack.Screen name="settings/about" />
       </Stack>
       <ExternalIntentHandler onInitialIntentResolved={handleInitialIntentResolved} />

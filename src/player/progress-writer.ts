@@ -9,6 +9,11 @@ export interface ProgressWrite {
 
 const WRITE_INTERVAL_MS = 5_000;
 
+/** `player.duration` is 0 until a file loads and far below it while Android does not know. */
+export function knownLengthSec(duration: number): number | null {
+  return duration > 0 ? duration : null;
+}
+
 export function buildProgress(
   positionMs: number,
   durationMs: number | null,

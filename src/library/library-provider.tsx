@@ -9,10 +9,10 @@ import {
   type ReactNode,
 } from 'react';
 
-import { deleteVideosByIds, getAllVideos, upsertVideos } from '@/db/videos-repo';
-import { deleteProgressByIds } from '@/db/progress-repo';
+import { getAllVideos, getGoneVideos } from '@/db/videos-repo';
 import { getManualGroupsMap } from '@/db/manual-groups-repo';
 import { deletePreviewFramesByIds } from '@/db/preview-frames-repo';
+import { reconcileLibrary } from '@/db/reconcile-repo';
 import { scanVideos } from '@/media/media-scanner';
 import { deleteThumbnailsByIds } from '@/media/thumbnails';
 import { useMediaAccess } from '@/permissions/media-access-provider';
@@ -33,6 +33,11 @@ interface LibraryData {
   // every open.
   groupsByName: Group[];
   groupsByFolder: Group[];
+  /**
+   * `groupsByName` with episodes that are no longer on the phone added back.
+   * Only for working out how far into a show you are — never list these.
+   */
+  groupsWithGone: Group[];
   status: LibraryStatus;
   refreshing: boolean;
   error?: string;
@@ -59,6 +64,7 @@ export function LibraryProvider({
   const db = useSQLiteContext();
   const { videoAccess, requestVideoAccess } = useMediaAccess();
   const [videos, setVideos] = useState<LibraryVideo[]>([]);
+  const [goneVideos, setGoneVideos] = useState<LibraryVideo[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [permDenied, setPermDenied] = useState(false);
@@ -78,14 +84,19 @@ export function LibraryProvider({
     () => groupByFolder(visible, manualGroups),
     [visible, manualGroups],
   );
+  const groupsWithGone = useMemo(() => {
+    const gone = applyFilters(goneVideos, filter);
+    return gone.length === 0 ? groupsByName : groupByName([...visible, ...gone], manualGroups);
+  }, [visible, goneVideos, filter, groupsByName, manualGroups]);
 
   // 1) Show the cached library immediately — reading our own DB needs no permission.
   useEffect(() => {
     let cancelled = false;
-    Promise.all([getAllVideos(db), getManualGroupsMap(db)])
-      .then(([all, mg]) => {
+    Promise.all([getAllVideos(db), getGoneVideos(db), getManualGroupsMap(db)])
+      .then(([all, gone, mg]) => {
         if (cancelled) return;
         setVideos(all);
+        setGoneVideos(gone);
         setManualGroups(mg);
         setLoaded(true);
       })
@@ -132,21 +143,19 @@ export function LibraryProvider({
       try {
         const scanned = await scanVideos();
         if (cancelled) return;
-        const scannedIds = new Set(scanned.map((v) => v.id));
-        const existing = await getAllVideos(db);
-        if (cancelled) return;
-        const removed = existing.filter((v) => !scannedIds.has(v.id)).map((v) => v.id);
-        await upsertVideos(db, scanned, Date.now());
-        if (removed.length) {
-          await deleteVideosByIds(db, removed);
-          await deleteProgressByIds(db, removed);
-          await deletePreviewFramesByIds(db, removed);
-          deleteThumbnailsByIds(removed);
-          // manual_groups cascades on delete
+        const { staleImageIds } = await reconcileLibrary(db, scanned, Date.now());
+        if (staleImageIds.length) {
+          await deletePreviewFramesByIds(db, staleImageIds);
+          deleteThumbnailsByIds(staleImageIds);
         }
-        const [all, mg] = await Promise.all([getAllVideos(db), getManualGroupsMap(db)]);
+        const [all, gone, mg] = await Promise.all([
+          getAllVideos(db),
+          getGoneVideos(db),
+          getManualGroupsMap(db),
+        ]);
         if (cancelled) return;
         setVideos(all);
+        setGoneVideos(gone);
         setManualGroups(mg);
         setLoaded(true);
       } catch (e) {
@@ -174,8 +183,8 @@ export function LibraryProvider({
           : 'loading';
 
   const value = useMemo(
-    () => ({ videos, manualGroups, groupsByName, groupsByFolder, status, refreshing, error, reload }),
-    [videos, manualGroups, groupsByName, groupsByFolder, status, refreshing, error, reload],
+    () => ({ videos, manualGroups, groupsByName, groupsByFolder, groupsWithGone, status, refreshing, error, reload }),
+    [videos, manualGroups, groupsByName, groupsByFolder, groupsWithGone, status, refreshing, error, reload],
   );
 
   return (

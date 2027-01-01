@@ -56,15 +56,27 @@ function readTrack(
     : { language, name, index };
 }
 
+const COLUMNS = `intro_sec, intro_start_sec, credits_sec, rate, audio_language, audio_name, audio_index,
+            subtitle_language, subtitle_name, subtitle_index, display_mode, credits_nudges`;
+
 export async function getShowPrefs(db: SQLiteDatabase, showKey: string): Promise<ShowPrefs> {
   const row = await db.getFirstAsync<ShowPrefsRow>(
-    `SELECT intro_sec, intro_start_sec, credits_sec, rate, audio_language, audio_name, audio_index,
-            subtitle_language, subtitle_name, subtitle_index, display_mode, credits_nudges
-     FROM show_prefs WHERE show_key = ?`,
+    `SELECT ${COLUMNS} FROM show_prefs WHERE show_key = ?`,
     [showKey],
   );
-  if (!row) return { ...EMPTY_SHOW_PREFS };
+  return row ? fromRow(row) : { ...EMPTY_SHOW_PREFS };
+}
 
+export async function getAllShowPrefs(
+  db: SQLiteDatabase,
+): Promise<{ key: string; prefs: ShowPrefs }[]> {
+  const rows = await db.getAllAsync<ShowPrefsRow & { show_key: string }>(
+    `SELECT show_key, ${COLUMNS} FROM show_prefs ORDER BY show_key`,
+  );
+  return rows.map((row) => ({ key: row.show_key, prefs: fromRow(row) }));
+}
+
+function fromRow(row: ShowPrefsRow): ShowPrefs {
   return {
     introSec: row.intro_sec,
     introStartSec: row.intro_start_sec,

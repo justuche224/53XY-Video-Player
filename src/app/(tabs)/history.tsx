@@ -10,6 +10,7 @@ import { AppText } from '@/components/app-text';
 import { HistoryRow } from '@/components/history-row';
 import { IconButton } from '@/components/icon-button';
 import { ConstrainedContent } from '@/components/constrained-container';
+import { PillButton } from '@/components/pill-button';
 import { SectionHeader } from '@/components/section-header';
 import { useTabBarClearance } from '@/components/tab-bar';
 import { Screen } from '@/components/screen';
@@ -122,6 +123,14 @@ export default function HistoryScreen() {
               <AppText variant="body" color={colors.onSurfaceVariant ?? '#888'}>
                 Videos you play will show up here.
               </AppText>
+              {rows.length === 0 ? (
+                <PillButton
+                  label="Restore a backup"
+                  icon="backup"
+                  tone="tonal"
+                  onPress={() => router.push('/settings/storage')}
+                />
+              ) : null}
             </View>
           }
           contentContainerStyle={{ paddingBottom: spacing.xl + tabBarClearance + insets.bottom }}

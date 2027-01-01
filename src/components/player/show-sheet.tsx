@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { type ChapterMarks, chapterNote } from '@/chapters/chapter-marks';
 import { ClockFieldsDialog } from '@/components/clock-fields-dialog';
 import { ExpressiveSheet } from '@/components/expressive-sheet';
 import { PressableScale } from '@/components/pressable-scale';
@@ -31,6 +32,8 @@ interface ShowSheetProps {
   globalIntroSec: number;
   /** Omit outside the player: hides the capture button. */
   capture?: { positionSec: number; durationSec: number };
+  /** What the playing episode's own chapters mark. Omit outside the player. */
+  fileMarks?: ChapterMarks;
   labels: { audio: string | null; subtitle: string | null; displayMode: string | null };
   onPatch: (p: ShowPrefsPatch) => void;
   onReset: () => void;
@@ -43,7 +46,7 @@ function trackLabel(track: TrackMemory | null) {
 }
 
 export function ShowSheet({
-  showTitle, prefs, globalIntroSec, capture, labels, onPatch, onReset, onClose,
+  showTitle, prefs, globalIntroSec, capture, fileMarks, labels, onPatch, onReset, onClose,
 }: ShowSheetProps): JSX.Element {
   const { colors, spacing, radius } = useTheme();
   // A dialog replaces the sheet while open, so two native windows never stack.
@@ -57,6 +60,9 @@ export function ShowSheet({
     ? prefs.introSec
     : null;
   const introStartSec = prefs.introStartSec;
+  const note = fileMarks
+    ? chapterNote(fileMarks, { intro: resolvedIntroSec > 0, credits: prefs.creditsSec !== null })
+    : null;
   const rows = [
     {
       field: 'rate',
@@ -160,6 +166,7 @@ export function ShowSheet({
         contentStyle={{ paddingHorizontal: spacing.lg, maxHeight: 520 }}>
         <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ gap: spacing.sm }}>
               <Text accessibilityRole="header" style={[styles.header, labelColor]}>{showTitle}</Text>
+              {note !== null && <Text style={{ color: colors.onSurfaceVariant }}>{note}</Text>}
               <Text style={labelColor}>Intro skip</Text>
               <View style={styles.chips}>
                 {[null, ...SKIP_INTRO_OPTIONS].map((value) => chip(
