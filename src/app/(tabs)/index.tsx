@@ -2,13 +2,14 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, BackHandler, Pressable, RefreshControl, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from '@/components/app-icon';
 import { AppText } from '@/components/app-text';
+import { EpisodeRow } from '@/components/episode-row';
 import { GroupCard } from '@/components/group-card';
 import { GroupRow } from '@/components/group-row';
 import { HomeHeader } from '@/components/home-header';
@@ -16,6 +17,7 @@ import { ContextualAppBar, type OverflowAction } from '@/components/contextual-a
 import { VideoInfoSheet } from '@/components/video-info-sheet';
 import { HomeHero, HomeHeroPlaceholder, type HeroKind } from '@/components/home-hero';
 import { Screen } from '@/components/screen';
+import { SectionHeader } from '@/components/section-header';
 import { SortSheet } from '@/components/sort-sheet';
 import { AddToPlaylistSheet } from '@/components/add-to-playlist-sheet';
 import { EditGroupSheet } from '@/components/edit-group-sheet';
@@ -35,7 +37,12 @@ import { selectionQueueIds } from '@/player/queue';
 import { stashQueue } from '@/player/queue-store';
 import { useTabBarClearance } from '@/components/tab-bar';
 import { useLayout } from '@/theme/use-layout';
-import { filterGroups, filterGroupsByWatchState, type WatchFilter } from '@/library/filter-groups';
+import {
+  filterGroupsByWatchState,
+  filterVideosByWatchState,
+  type WatchFilter,
+} from '@/library/filter-groups';
+import { searchLibrary } from '@/library/search';
 import { sortGroups, SORT_KEYS, type SortDir, type SortKey } from '@/library/sort-groups';
 import { useLibrary } from '@/library/use-library';
 import { useGroups } from '@/library/use-groups';
@@ -58,6 +65,9 @@ const WATCH_FILTERS: { value: WatchFilter; label: string }[] = [
   { value: 'in-progress', label: 'In progress' },
   { value: 'unwatched', label: 'Unwatched' },
 ];
+
+/** Episode rows are not virtualized; nobody scrolls past this many to find one. */
+const MAX_EPISODE_RESULTS = 20;
 
 function groupPercent(group: Group, progress: ProgressMap): number {
   // Show the most-recently-watched item's progress on the group. Finished items
@@ -245,12 +255,19 @@ export default function LibraryScreen() {
     [db],
   );
 
+  // Deferred so a big library never holds up typing.
+  const searchText = useDeferredValue(query);
+  const found = useMemo(() => searchLibrary(groups, searchText), [groups, searchText]);
   const visible = useMemo(
     () => sortGroups(
-      filterGroupsByWatchState(filterGroups(groups, query), progress, watchFilter),
+      filterGroupsByWatchState(found.groups, progress, watchFilter),
       { key: sortKey, dir: sortDir },
     ),
-    [groups, query, progress, watchFilter, sortKey, sortDir],
+    [found, progress, watchFilter, sortKey, sortDir],
+  );
+  const foundEpisodes = useMemo(
+    () => filterVideosByWatchState(found.episodes, progress, watchFilter),
+    [found, progress, watchFilter],
   );
 
   const onScroll = useCallback(
@@ -475,6 +492,29 @@ export default function LibraryScreen() {
     </View>
   );
 
+  const episodeResults = foundEpisodes.length > 0 ? (
+    <View style={{ marginHorizontal: horizontalPadding - gutter, marginTop: spacing.sm }}>
+      <SectionHeader
+        title={
+          foundEpisodes.length > MAX_EPISODE_RESULTS
+            ? `Episodes · first ${MAX_EPISODE_RESULTS} of ${foundEpisodes.length}`
+            : 'Episodes'
+        }
+      />
+      {foundEpisodes.slice(0, MAX_EPISODE_RESULTS).map((video) => (
+        <EpisodeRow
+          key={video.id}
+          video={video}
+          percent={progress.get(video.id)?.percent ?? 0}
+          watched={progress.get(video.id)?.completed}
+          isNew={newIds.has(video.id)}
+          // Selection works on groups; a stray tap must not leave it for the player.
+          onPress={selectedKeys.size > 0 ? undefined : () => openVideo(video)}
+        />
+      ))}
+    </View>
+  ) : null;
+
   const selectedGroups = useMemo(
     () => visible.filter((g) => selectedKeys.has(g.key)),
     [visible, selectedKeys]
@@ -595,8 +635,9 @@ export default function LibraryScreen() {
           />
         }
         ListHeaderComponent={listHeader}
+        ListFooterComponent={episodeResults}
         ListEmptyComponent={
-          heroVideo ? (
+          heroVideo && !episodeResults ? (
             <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.xl * 2, gap: spacing.sm }}>
               <AppIcon
                 name={refreshing ? 'sync' : 'folder_open'}

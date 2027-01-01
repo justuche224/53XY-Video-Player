@@ -21,32 +21,27 @@ function fromDashCode(code: string): EpisodeInfo {
 }
 
 export function parseEpisode(filename: string): EpisodeInfo {
-  const s = filename.replace(/[._]+/g, ' ');
+  return splitEpisode(filename).info;
+}
+
+/** The episode number written in `text`, and the text around it. */
+export function splitEpisode(text: string): { info: EpisodeInfo; rest: string } {
+  const s = text.replace(/[._]+/g, ' ');
+  const found = (match: RegExpMatchArray, info: EpisodeInfo) => ({
+    info,
+    rest: `${s.slice(0, match.index)} ${s.slice(match.index! + match[0].length)}`,
+  });
+  const optional = (digits: string | undefined) => (digits === undefined ? null : Number(digits));
+
   const sxx = s.match(SXXEXX);
-  if (sxx) {
-    return {
-      season: Number(sxx[1]),
-      episode: sxx[2] !== undefined ? Number(sxx[2]) : null,
-    };
-  }
+  if (sxx) return found(sxx, { season: Number(sxx[1]), episode: optional(sxx[2]) });
   const nx = s.match(NXNN);
-  if (nx) {
-    return { season: Number(nx[1]), episode: Number(nx[2]) };
-  }
+  if (nx) return found(nx, { season: Number(nx[1]), episode: Number(nx[2]) });
   const sw = s.match(SEASON_WORD);
-  if (sw) {
-    return {
-      season: Number(sw[1]),
-      episode: sw[2] !== undefined ? Number(sw[2]) : null,
-    };
-  }
+  if (sw) return found(sw, { season: Number(sw[1]), episode: optional(sw[2]) });
   const eo = s.match(EPISODE_ONLY);
-  if (eo) {
-    return { season: null, episode: Number(eo[1]) };
-  }
+  if (eo) return found(eo, { season: null, episode: Number(eo[1]) });
   const dn = s.match(DASH_NUMBER);
-  if (dn) {
-    return fromDashCode(dn[1]);
-  }
-  return { season: null, episode: null };
+  if (dn) return found(dn, fromDashCode(dn[1]));
+  return { info: { season: null, episode: null }, rest: s };
 }

@@ -1,5 +1,5 @@
 import type { ProgressMap } from '@/db/progress-repo';
-import { filterGroups, filterGroupsByWatchState } from '../filter-groups';
+import { filterGroups, filterGroupsByWatchState, filterVideosByWatchState } from '../filter-groups';
 import type { Group } from '../types';
 
 const g = (title: string): Group => ({ key: title.toLowerCase(), title, kind: 'name', items: [], count: 0 });
@@ -61,5 +61,22 @@ describe('filterGroupsByWatchState', () => {
 
   it('keeps every group that has an incomplete item', () => {
     expect(filterGroupsByWatchState(groups, progress, 'unwatched')).toEqual([started, partial, fresh]);
+  });
+});
+
+describe('filterVideosByWatchState', () => {
+  const videos = watchGroup('Any', 'new', 'half', 'done', 'again').items;
+  const progress: ProgressMap = new Map([
+    ['half', { percent: 0.4, positionMs: 400, completed: false, lastPlayedAt: 1 }],
+    ['done', { percent: 1, positionMs: 0, completed: true, lastPlayedAt: 1 }],
+    ['again', { percent: 0.3, positionMs: 300, completed: true, lastPlayedAt: 1 }],
+  ]);
+  const ids = (filter: 'all' | 'in-progress' | 'unwatched') =>
+    filterVideosByWatchState(videos, progress, filter).map((v) => v.id);
+
+  it('agrees with what the same filter does to a single video', () => {
+    expect(ids('all')).toEqual(['new', 'half', 'done', 'again']);
+    expect(ids('in-progress')).toEqual(['half']);
+    expect(ids('unwatched')).toEqual(['new', 'half']);
   });
 });
