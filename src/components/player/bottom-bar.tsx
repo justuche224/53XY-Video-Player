@@ -25,6 +25,8 @@ interface BottomBarProps {
   playing?: boolean;
   rate: number;
   onSeek: (sec: number) => void;
+  /** Passed through from the seekbar: a finger is dragging it. */
+  onScrubbingChange?: (scrubbing: boolean) => void;
   onCycleRate: (newRate: number) => void;
   /** Scrub-preview lookup passed through to the seekbar. */
   previewFor?: (sec: number) => string | null;
@@ -53,6 +55,7 @@ export function BottomBar({
   playing,
   rate,
   onSeek,
+  onScrubbingChange,
   onCycleRate,
   previewFor,
   momentNoteFor,
@@ -82,6 +85,7 @@ export function BottomBar({
         durationSec={durationSec}
         playing={playing}
         onSeek={onSeek}
+        onScrubbingChange={onScrubbingChange}
         previewFor={previewFor}
         momentNoteFor={momentNoteFor}
         markers={markers}

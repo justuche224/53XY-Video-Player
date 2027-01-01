@@ -358,6 +358,7 @@ export default function PlayerScreen() {
 
   // ── Controls visibility (lifted from ControlsOverlay) ───────────────────
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [scrubbing, setScrubbing] = useState(false);
   const restingSkipIntro = showRestingSkipIntro(introAction, introMarked, controlsVisible);
   // Ref mirror so gesture callbacks (closed over at creation) always read the
   // latest value without needing to be recreated on every visibility change.
@@ -2164,7 +2165,7 @@ export default function PlayerScreen() {
           >
             {/* Layer 3: Chrome overlay — box-none so empty space falls through to gesture layer */}
             <ControlsOverlay
-              playing={playing && !showSheetVisible}
+              playing={playing && !showSheetVisible && !scrubbing}
               visible={controlsVisible}
               onAutoHide={handleAutoHide}
             >
@@ -2204,6 +2205,7 @@ export default function PlayerScreen() {
                   playing={playing}
                   rate={rate}
                   onSeek={handleUserSeek}
+                  onScrubbingChange={setScrubbing}
                   onCycleRate={handleUserRate}
                   previewFor={previewFor}
                   momentNoteFor={!isExternal && videoMoments.length > 0 ? momentNoteFor : undefined}
