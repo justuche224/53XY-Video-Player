@@ -6,7 +6,7 @@ import * as Brightness from 'expo-brightness';
 import * as Haptics from 'expo-haptics';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { StatusBar } from 'expo-status-bar';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { VideoView } from 'expo-video';
 import type { SubtitleTrack, AudioTrack, TimeUpdateEventPayload, VideoPlayer } from 'expo-video';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -65,7 +65,7 @@ import {
 } from '@/player/show-prefs';
 import { useShowPrefs } from '@/player/use-show-prefs';
 import { usePreviewStrip } from '@/player/use-preview-strip';
-import { shouldAutoplayNext, AUTOPLAY_COUNTDOWN_SEC } from '@/player/autoplay-next';
+import { shouldAdvanceInPiP, shouldAutoplayNext, AUTOPLAY_COUNTDOWN_SEC } from '@/player/autoplay-next';
 import { captureCreditsSec, creditsMarkSec, shouldNudgeCredits, shouldShowCreditsCard } from '@/player/credits';
 import { badgeMinutes, fadeVolume, remainingSec, type SleepTimer } from '@/player/sleep-timer';
 import { parseEpisode } from '@/library/parse-episode';
@@ -112,6 +112,7 @@ import { MomentsStorageSheet } from '@/components/moments-storage-sheet';
 import { useCaptureMoment, useMigrateMoments, useUpdateMomentNote } from '@/moments/use-capture-moment';
 import { useEmbeddedCue } from '@/player/use-embedded-cue';
 import { usePlaybackFailure } from '@/player/use-playback-failure';
+import { useSwitchablePlayer } from '@/player/use-switchable-player';
 import { momentsDirIsShared, invalidateMomentsDir } from '@/moments/storage';
 import { getSetting, setSetting } from '@/db/settings-repo';
 import { openAllFilesAccessSettings } from '@/subtitles/storage-access';
@@ -259,7 +260,7 @@ export default function PlayerScreen() {
   const [rate, setRate] = useState(1);
   const preShowRateRef = useRef<number | null>(null);
   const showRateAppliedRef = useRef(false);
-  const player = useVideoPlayer(source, (p) => {
+  const { player, keepPlayerFor, switchingRef } = useSwitchablePlayer(source, (p) => {
     p.playbackRate = rememberSpeed ? rate : 1;
     p.timeUpdateEventInterval = 1;
     // Keep voices natural at >1× speed instead of chipmunk pitch.
@@ -288,6 +289,12 @@ export default function PlayerScreen() {
   const playingRef = useRef(playing);
   const [screenFocused, setScreenFocused] = useState(true);
   const [inPiP, setInPiP] = useState(false);
+  // For the playToEnd listener, which binds once per player.
+  const inPiPRef = useRef(false);
+  const handlePictureInPicture = useCallback((on: boolean) => {
+    inPiPRef.current = on;
+    setInPiP(on);
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -463,6 +470,7 @@ export default function PlayerScreen() {
   const autoplayEnabledRef = useRef(true);
   const nextRef = useRef<LibraryVideo | null>(null);
   const sleepTimerRef = useRef<SleepTimer | null>(null);
+  const sleepTickRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     autoplayEnabledRef.current = autoplayNext;
   }, [autoplayNext]);
@@ -527,7 +535,8 @@ export default function PlayerScreen() {
   // ── Resume + start playback whenever the player is (re)created ──────────
   // expo-video recreates the player whenever `uri` changes (i.e. on every
   // prev/next switch), so keying on [player, videoId] re-runs resume against
-  // the new player; the subscription effects below likewise re-bind to it.
+  // the new player; the subscription effects below likewise re-bind to it. In
+  // picture-in-picture the player stays and only videoId changes.
   useEffect(() => {
     // Echo run from this same effect clearing `startMs` a moment ago (see the
     // guard's declaration above) — this video already got its position from
@@ -546,6 +555,7 @@ export default function PlayerScreen() {
     lastPositionSecRef.current = 0;
     lastDurationSecRef.current = 0;
     progressReadyForRef.current = null;
+    setResumeCheckedPlayer(null);
 
     // Start playback immediately — do NOT wait on the DB. Gating play() behind
     // getProgressMap (serialized on the SQLite connection) was the main cause of
@@ -786,6 +796,10 @@ export default function PlayerScreen() {
     const subscription = player.addListener(
       'timeUpdate',
       (payload: TimeUpdateEventPayload) => {
+        // JS timers stop while the app is off screen; this event doesn't.
+        if (AppState.currentState !== 'active') sleepTickRef.current?.();
+        // Still the old file's clock: its end would mark the new video watched.
+        if (switchingRef.current) return;
         if (skipFlushForRef.current === currentVideoIdRef.current) return;
         if (loopBackTarget(abLoopRef.current, payload.currentTime) !== null && checkAbLoop()) return;
         setPositionSec(payload.currentTime);
@@ -852,7 +866,7 @@ export default function PlayerScreen() {
     return () => {
       subscription.remove();
     };
-  }, [player, db, checkAbLoop, resumeCheckedPlayer]);
+  }, [player, db, checkAbLoop, resumeCheckedPlayer, switchingRef]);
 
   // playingChange: flush on pause + sync playing state
   useEffect(() => {
@@ -1042,6 +1056,10 @@ export default function PlayerScreen() {
   }, [subtitleSearchVisible, player]);
 
   // ── End of video: sleep timer, then A–B loop, then autoplay ───────────────
+  const navigateRef = useRef(handleNavigateTo);
+  useEffect(() => {
+    navigateRef.current = handleNavigateTo;
+  });
   useEffect(() => {
     const sub = player.addListener('playToEnd', () => {
       // Ends the replay-line subtitles like a seek: replaying from the end
@@ -1053,6 +1071,21 @@ export default function PlayerScreen() {
         // Playback already stopped at the end; just disarm and report.
         setSleepTimer(null);
         showToast('Sleep timer paused playback');
+        return;
+      }
+      // Picture-in-picture: on to the next one at once. No countdown, because JS
+      // timers stop there, and no new player (see useSwitchablePlayer).
+      if (inPiPRef.current) {
+        const target = nextRef.current;
+        if (target && shouldAdvanceInPiP({
+          hasNext: true,
+          enabled: autoplayEnabledRef.current,
+          sleepTimer: sleepTimerRef.current,
+          abLoopActive: abLoopRef.current.kind === 'active',
+          nowMs: Date.now(),
+        })) {
+          navigateRef.current(target, { keepPlayer: true });
+        }
         return;
       }
       // Backgrounded ends (background-audio mode) don't auto-advance: the card
@@ -1125,7 +1158,13 @@ export default function PlayerScreen() {
     };
     tick();
     const iv = setInterval(tick, 1000);
-    return () => clearInterval(iv);
+    // The interval stops while the app is off screen, so playback kept going past
+    // the timer there. timeUpdate runs this instead.
+    sleepTickRef.current = tick;
+    return () => {
+      clearInterval(iv);
+      sleepTickRef.current = null;
+    };
   }, [sleepTimer, player, showToast]);
 
   // Flush on AppState → background
@@ -1210,7 +1249,8 @@ export default function PlayerScreen() {
   }
 
   useEffect(() => {
-    // Next/prev recreates the player and starts a fresh restore.
+    // Next/prev recreates the player and starts a fresh restore. So does a new
+    // video in the same player, hence videoId below.
     let cancelled = false;
     subtitleRestoreStartedRef.current = false;
     audioRestoreStartedRef.current = false;
@@ -1330,7 +1370,7 @@ export default function PlayerScreen() {
       sub3.remove();
       sub4.remove();
     };
-  }, [player, db]);
+  }, [player, db, videoId]);
 
   useEffect(() => {
     if (appliedToastShownRef.current || !showTitle || loadedKey !== showKey ||
@@ -1857,7 +1897,12 @@ export default function PlayerScreen() {
   // ── Next / Prev handlers ─────────────────────────────────────────────────
   function handleNavigateTo(
     target: { id: string; uri: string; filename: string },
-    opts?: { markCurrentPlayed?: boolean; creditsNudge?: PendingCreditsNudge },
+    opts?: {
+      markCurrentPlayed?: boolean;
+      creditsNudge?: PendingCreditsNudge;
+      /** Load it into the player already on screen (picture-in-picture). */
+      keepPlayer?: boolean;
+    },
   ) {
     if (opts?.markCurrentPlayed && canPersist) {
       const currentVideoId = currentVideoIdRef.current;
@@ -1890,8 +1935,10 @@ export default function PlayerScreen() {
     openingSeekSecRef.current = null;
     setAutoplayCountdown(null);
 
-    // Changing `uri` recreates the player (expo-video); the [player, videoId]
-    // effect then runs resume + play and the subscription effects re-bind.
+    // Changing `uri` recreates the player (expo-video) unless it is kept; the
+    // [player, videoId] effect then runs resume + play and the subscription
+    // effects re-bind.
+    keepPlayerFor(opts?.keepPlayer ? target.uri : null);
     router.setParams({ videoId: target.id, uri: target.uri, title: target.filename });
   }
 
@@ -2064,8 +2111,8 @@ export default function PlayerScreen() {
             startsPictureInPictureAutomatically={autoEnterPiP}
             hidesTextSubtitles
             onFirstFrameRender={transition.onFirstFrameRender}
-            onPictureInPictureStart={() => setInPiP(true)}
-            onPictureInPictureStop={() => setInPiP(false)}
+            onPictureInPictureStart={() => handlePictureInPicture(true)}
+            onPictureInPictureStop={() => handlePictureInPicture(false)}
           />
         )}
       </Animated.View>
