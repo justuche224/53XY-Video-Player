@@ -21,12 +21,12 @@ The library will now turn with the phone. That is the December 15 landscape work
 
 ## Next episode in picture-in-picture (the riskiest part)
 
-- [ ] Play an episode about 20 seconds before its end and swipe home. The next episode starts by itself in the small window.
+- [ ] Seek an episode to about 20 seconds before its end (`Cancel` the next-episode card if it shows) and swipe home. The next episode starts by itself in the small window.
 - [ ] Open the app again: right title, right position, that episode's subtitles and audio track, controls work.
 - [ ] Seek near the end and do it once more: the third episode starts too.
 - [ ] `Previous` goes back and plays. History shows the finished ones as watched and the current one at its own position.
-- [ ] It does not move on with an A–B loop running, with the sleep timer on end of video, or with autoplay turned off.
-- [ ] A 1-minute sleep timer fades out and pauses in picture-in-picture, and with the screen off while background play is on.
+- [ ] It does not move on with the sleep timer on `End of video`, or with autoplay turned off.
+- [ ] A custom 1-minute sleep timer fades out and pauses in picture-in-picture, and with the screen off while background play is on.
 
 ## Built-in subtitles
 
@@ -37,7 +37,7 @@ The library will now turn with the phone. That is the December 15 landscape work
 
 ## Skip Intro and credits from chapters
 
-- [ ] On an MKV episode with chapters, open the show sheet. `This episode has its own times: …` says what was found (two of your shows mark the intro, 36 files the credits).
+- [ ] On an MKV episode with chapters, open the show sheet. `This episode has its own times: …` says what was found. When your phone was last read, 16 files in two shows named an intro and 36 named the credits.
 - [ ] `Skip Intro` appears by itself when that intro starts and lands where it ends.
 - [ ] The next-episode card appears when the credits start, without a mark. `Cancel` keeps it away.
 - [ ] With Intro skip on `Off` in the show sheet, no pill appears.
@@ -45,7 +45,7 @@ The library will now turn with the phone. That is the December 15 landscape work
 
 ## History that lasts
 
-Use a small test video you have watched part of and put in a playlist.
+Use a video you can spare, long enough for your length filter to show it. Watch part of it, put it in a playlist and keep a copy on the computer.
 
 - [ ] Move it to another folder in the Files app, then pull to refresh: same position, still in the playlist.
 - [ ] Delete it, refresh, copy it back, refresh: same again.
