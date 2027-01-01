@@ -2,6 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import type { Backup, BackupPlaylist, BackupProgress, BackupShow, BackupVideo } from '@/backup/format';
 import { findSameFile, type KnownVideo } from '@/library/reconcile';
+import { shouldResume } from '@/player/resume';
 import { getManualGroupsMap } from './manual-groups-repo';
 import { getProgressMap } from './progress-repo';
 import { getKnownVideos } from './reconcile-repo';
@@ -168,10 +169,19 @@ async function restoreVideos(
       await writeProgress(db, id, merged);
       progress.set(id, merged);
       changed.add(id);
-    } else if (saved?.completed && current && !current.completed) {
-      await db.runAsync('UPDATE watch_progress SET completed = 1 WHERE video_id = ?', [id]);
-      progress.set(id, { ...current, completed: true });
-      changed.add(id);
+    } else if (saved && current) {
+      // A moment of playing since is no reason to lose the place in the backup.
+      const onlyOpened = !current.completed && !shouldResume(current.positionMs, current.percent);
+      const place = onlyOpened && shouldResume(saved.positionMs, saved.percent) ? saved : current;
+      const completed = current.completed || saved.completed;
+      if (place !== current || completed !== current.completed) {
+        await db.runAsync(
+          'UPDATE watch_progress SET position_ms = ?, percent = ?, completed = ? WHERE video_id = ?',
+          [place.positionMs, place.percent, completed ? 1 : 0, id],
+        );
+        progress.set(id, { ...current, positionMs: place.positionMs, percent: place.percent, completed });
+        changed.add(id);
+      }
     }
     if (group !== null && !groups.has(id)) {
       await db.runAsync('INSERT INTO manual_groups (video_id, group_name) VALUES (?, ?)', [id, group]);

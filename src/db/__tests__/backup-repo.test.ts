@@ -152,6 +152,31 @@ describe('restoreBackup', () => {
     });
   });
 
+  it('keeps the place in the backup when a video was only opened for a moment since', async () => {
+    const { backup } = await oldPhone();
+    const db = await openTestDb();
+    await reconcileLibrary(
+      db, [video('91', 'Show E1.mkv'), video('92', 'Show E2.mkv')], T0 + 10,
+    );
+    // Two seconds of one video with a subtitle picked, and another marked as watched.
+    await upsertProgress(db, '92', watched(2_000, T0 + 20));
+    await setSubtitlePrefs(db, '92', 'file:///new.srt', 0, T0 + 20);
+    await upsertProgress(db, '91', watched(0, T0 + 20, true));
+
+    await restoreBackup(db, backup, T0 + 30);
+
+    const progress = await getProgressMap(db);
+    expect(progress.get('92')).toEqual({
+      positionMs: 600_000, percent: 0.5, completed: false, lastPlayedAt: T0 + 20,
+    });
+    expect((await getSubtitlePrefs(db, '92')).uri).toBe('file:///new.srt');
+    expect(progress.get('91')).toEqual(watched(0, T0 + 20, true));
+
+    db.writes.length = 0;
+    expect(await restoreBackup(db, backup, T0 + 40)).toMatchObject({ videos: 0 });
+    expect(db.writes).toEqual([]);
+  });
+
   it('takes the backup when it is the newer of the two', async () => {
     const { backup } = await oldPhone();
     const db = await openTestDb();
