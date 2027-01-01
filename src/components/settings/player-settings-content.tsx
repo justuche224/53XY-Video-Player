@@ -1,12 +1,14 @@
 import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useRef, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, ToastAndroid, View } from 'react-native';
+import { Alert, Platform, ScrollView, StyleSheet, Text, ToastAndroid, View } from 'react-native';
 
 import { AppText } from '@/components/app-text';
 import { ListItem } from '@/components/list-item';
 import { SettingsGroup } from '@/components/settings-group';
 import { SettingSwitch } from '@/components/setting-switch';
+import { SettingChips } from '@/components/settings/setting-chips';
+import { SkipIntroSetting } from '@/components/settings/skip-intro-setting';
 import { getMoments } from '@/db/moments-repo';
 import { clearAllMoments, pendingRestoreCount, restoreMomentsFromManifest } from '@/moments/moments-store';
 import { frameBytes, invalidateMomentsDir, momentsDirIsShared } from '@/moments/storage';
@@ -14,7 +16,7 @@ import { formatBytes } from '@/moments/restore-moments';
 import { useBackgroundPlay } from '@/player/use-background-play';
 import { usePictureInPicture } from '@/player/use-pip';
 import { useAutoplayNext } from '@/player/use-autoplay-next';
-import { BOOST_RATE_OPTIONS, DOUBLE_TAP_OPTIONS, SKIP_INTRO_OPTIONS } from '@/player/player-prefs';
+import { BOOST_RATE_OPTIONS, DOUBLE_TAP_OPTIONS } from '@/player/player-prefs';
 import { usePlayerPrefs } from '@/player/use-player-prefs';
 import { openAllFilesAccessSettings } from '@/subtitles/storage-access';
 import {
@@ -178,21 +180,21 @@ export function PlayerSettingsContent() {
       <SettingsGroup insetDividers={false}>
         <SubtitleAppearanceHeader />
         <SubtitlePreviewBox styleConfig={subtitleStyle} />
-        <PlayerSettingChips
+        <SettingChips
           label="Text size"
           options={SUBTITLE_SIZES}
           selected={subtitleStyle.size}
           formatOption={(size) => size.toUpperCase()}
           onSelect={setSubtitleSize}
         />
-        <PlayerSettingChips
+        <SettingChips
           label="Background"
           options={SUBTITLE_BG_OPTIONS}
           selected={subtitleStyle.bgOpacity}
           formatOption={formatBgOption}
           onSelect={setSubtitleBgOpacity}
         />
-        <PlayerSettingChips
+        <SettingChips
           label="Position"
           options={SUBTITLE_POSITIONS}
           selected={subtitleStyle.position}
@@ -207,27 +209,21 @@ export function PlayerSettingsContent() {
       </SettingsGroup>
 
       <SettingsGroup insetDividers={false}>
-        <PlayerSettingChips
+        <SettingChips
           label="Double-tap seek"
           options={DOUBLE_TAP_OPTIONS}
           selected={doubleTapSec}
           formatOption={(sec) => `${sec}s`}
           onSelect={setDoubleTapSec}
         />
-        <PlayerSettingChips
+        <SettingChips
           label="Hold-to-boost speed"
           options={BOOST_RATE_OPTIONS}
           selected={boostRate}
           formatOption={(rate) => `${rate}×`}
           onSelect={setBoostRate}
         />
-        <PlayerSettingChips
-          label="Skip intro"
-          options={SKIP_INTRO_OPTIONS}
-          selected={skipIntroSec}
-          formatOption={(sec) => sec === 0 ? 'Off' : `+${sec}s`}
-          onSelect={setSkipIntroSec}
-        />
+        <SkipIntroSetting value={skipIntroSec} onChange={setSkipIntroSec} />
         <SettingSwitch
           label="Keep speed across episodes"
           value={rememberSpeed}
@@ -240,67 +236,6 @@ export function PlayerSettingsContent() {
         />
       </SettingsGroup>
     </ScrollView>
-  );
-}
-
-function PlayerSettingChips<T extends string | number>({
-  label,
-  options,
-  selected,
-  formatOption,
-  onSelect,
-}: {
-  label: string;
-  options: readonly T[];
-  selected: T;
-  formatOption: (option: T) => string;
-  onSelect: (option: T) => void;
-}) {
-  const { colors, spacing, radius } = useTheme();
-
-  return (
-    <View style={{ padding: spacing.md, gap: spacing.sm }}>
-      <AppText variant="body" style={{ color: colors.onSurface }}>{label}</AppText>
-      <View style={{ flexDirection: 'row', gap: 2 }}>
-        {options.map((option, index) => {
-          const active = selected === option;
-          const isFirst = index === 0;
-          const isLast = index === options.length - 1;
-          return (
-            <Pressable
-              key={option}
-              accessibilityRole="button"
-              accessibilityState={{ selected: active }}
-              onPress={() => onSelect(option)}
-              style={{
-                flex: 1,
-                minHeight: 44,
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderTopLeftRadius: active || isFirst ? radius.pill : radius.xs,
-                borderBottomLeftRadius: active || isFirst ? radius.pill : radius.xs,
-                borderTopRightRadius: active || isLast ? radius.pill : radius.xs,
-                borderBottomRightRadius: active || isLast ? radius.pill : radius.xs,
-                backgroundColor: active
-                  ? (colors.primary ?? '#90caf9')
-                  : (colors.surfaceContainerHigh ?? colors.surfaceVariant ?? '#222'),
-              }}>
-              <AppText
-                variant="label"
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                style={{
-                  color: active
-                    ? (colors.onPrimary ?? '#000')
-                    : (colors.onSurfaceVariant ?? '#aaa'),
-                }}>
-                {formatOption(option)}
-              </AppText>
-            </Pressable>
-          );
-        })}
-      </View>
-    </View>
   );
 }
 
