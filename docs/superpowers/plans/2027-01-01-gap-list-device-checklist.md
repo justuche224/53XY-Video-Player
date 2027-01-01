@@ -26,7 +26,7 @@ The library will now turn with the phone. That is the December 15 landscape work
 - [ ] Seek near the end and do it once more: the third episode starts too.
 - [ ] `Previous` goes back and plays. History shows the finished ones as watched and the current one at its own position.
 - [ ] It does not move on with the sleep timer on `End of video`, or with autoplay turned off.
-- [ ] A custom 1-minute sleep timer fades out and pauses in picture-in-picture, and with the screen off while background play is on.
+- [ ] A 5-minute sleep timer (the shortest, under custom) fades out and pauses in picture-in-picture, and with the screen off while background play is on.
 
 ## Built-in subtitles
 
