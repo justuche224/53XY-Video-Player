@@ -29,7 +29,7 @@ async function oldPhone(): Promise<{ db: TestDb; backup: Backup }> {
   const db = await openTestDb();
   await reconcileLibrary(
     db,
-    [video('1', 'E1.mkv'), video('2', 'E2.mkv'), video('3', 'E3.mkv'), video('4', 'untouched.mkv')],
+    [video('1', 'Show E1.mkv'), video('2', 'Show E2.mkv'), video('3', 'Show E3.mkv'), video('4', 'untouched.mkv')],
     T0,
   );
   await upsertProgress(db, '1', watched(0, T0, true));
@@ -41,7 +41,7 @@ async function oldPhone(): Promise<{ db: TestDb; backup: Backup }> {
   await addItems(db, playlist.id, ['3', '1']);
   await patchShowPrefs(db, 'my show', { introSec: 85, introStartSec: 30, subtitle: 'off' }, T0);
   // Episode 1 has been deleted since: what was saved about it is still worth keeping.
-  await reconcileLibrary(db, [video('2', 'E2.mkv'), video('3', 'E3.mkv'), video('4', 'untouched.mkv')], T0 + 2);
+  await reconcileLibrary(db, [video('2', 'Show E2.mkv'), video('3', 'Show E3.mkv'), video('4', 'untouched.mkv')], T0 + 2);
 
   const backup = await collectBackup(db, 'old-phone', T0 + 3);
   // What the next phone gets is the file, not the object.
@@ -52,9 +52,9 @@ describe('collectBackup', () => {
   it('saves every video something is known about, and nothing else', async () => {
     const { backup } = await oldPhone();
     expect(backup).toMatchObject({ installId: 'old-phone', createdAt: T0 + 3 });
-    expect(backup.videos.map((v) => v.filename).sort()).toEqual(['E1.mkv', 'E2.mkv', 'E3.mkv']);
+    expect(backup.videos.map((v) => v.filename).sort()).toEqual(['Show E1.mkv', 'Show E2.mkv', 'Show E3.mkv']);
     const names = backup.playlists[0].items.map((i) => backup.videos[i].filename);
-    expect(names).toEqual(['E3.mkv', 'E1.mkv']);
+    expect(names).toEqual(['Show E3.mkv', 'Show E1.mkv']);
     expect(backup.shows).toMatchObject([{ key: 'my show', prefs: { introSec: 85, introStartSec: 30, subtitle: 'off' } }]);
   });
 });
@@ -63,7 +63,7 @@ describe('restoreBackup', () => {
   it('brings everything back on a new phone, where every id and folder is different', async () => {
     const { backup } = await oldPhone();
     const db = await openTestDb();
-    await reconcileLibrary(db, [video('91', 'E1.mkv', '/New'), video('92', 'E2.mkv', '/New')], T0 + 10);
+    await reconcileLibrary(db, [video('91', 'Show E1.mkv', '/New'), video('92', 'Show E2.mkv', '/New')], T0 + 10);
 
     const result = await restoreBackup(db, backup, T0 + 11);
 
@@ -81,11 +81,30 @@ describe('restoreBackup', () => {
     expect(await getAllVideos(db)).toHaveLength(2);
   });
 
+  it('goes by the folder when a file name does not say which show it is', async () => {
+    const old = await openTestDb();
+    await reconcileLibrary(old, [video('1', 'E1.mkv', '/Shows/Lost/Season 1')], T0);
+    await upsertProgress(old, '1', watched(0, T0, true));
+    const backup = await collectBackup(old, 'old-phone', T0);
+
+    const db = await openTestDb();
+    await reconcileLibrary(
+      db, [video('91', 'E1.mkv', '/New/Lost/Season 1'), video('92', 'E1.mkv', '/New/Fringe/Season 1')], T0 + 1,
+    );
+    await restoreBackup(db, backup, T0 + 2);
+    expect([...(await getProgressMap(db)).keys()]).toEqual(['91']);
+
+    const other = await openTestDb();
+    await reconcileLibrary(other, [video('92', 'E1.mkv', '/New/Fringe/Season 1')], T0 + 1);
+    await restoreBackup(other, backup, T0 + 2);
+    expect((await getProgressMap(other)).has('92')).toBe(false);
+  });
+
   it('finishes the job when a missing file arrives later', async () => {
     const { backup } = await oldPhone();
     const db = await openTestDb();
     await restoreBackup(db, backup, T0 + 10);
-    await reconcileLibrary(db, [video('93', 'E3.mkv', '/New'), video('91', 'E1.mkv', '/New')], T0 + 11);
+    await reconcileLibrary(db, [video('93', 'Show E3.mkv', '/New'), video('91', 'Show E1.mkv', '/New')], T0 + 11);
 
     expect((await getProgressMap(db)).get('91')?.completed).toBe(true);
     const [playlist] = await getAllPlaylists(db);
@@ -95,7 +114,7 @@ describe('restoreBackup', () => {
   it('changes nothing the second time', async () => {
     const { backup } = await oldPhone();
     const db = await openTestDb();
-    await reconcileLibrary(db, [video('92', 'E2.mkv', '/New')], T0 + 10);
+    await reconcileLibrary(db, [video('92', 'Show E2.mkv', '/New')], T0 + 10);
     await restoreBackup(db, backup, T0 + 11);
     db.writes.length = 0;
     expect(await restoreBackup(db, backup, T0 + 12)).toEqual({ videos: 0, playlists: 0, shows: 0 });
@@ -106,7 +125,7 @@ describe('restoreBackup', () => {
     const { backup } = await oldPhone();
     const db = await openTestDb();
     await reconcileLibrary(
-      db, [video('91', 'E1.mkv'), video('92', 'E2.mkv'), video('95', 'other.mkv')], T0 + 10,
+      db, [video('91', 'Show E1.mkv'), video('92', 'Show E2.mkv'), video('95', 'other.mkv')], T0 + 10,
     );
     await upsertProgress(db, '91', watched(5_000, T0 + 20));
     await upsertProgress(db, '92', watched(900_000, T0 + 20));
@@ -136,7 +155,7 @@ describe('restoreBackup', () => {
   it('takes the backup when it is the newer of the two', async () => {
     const { backup } = await oldPhone();
     const db = await openTestDb();
-    await reconcileLibrary(db, [video('92', 'E2.mkv')], T0 - 20);
+    await reconcileLibrary(db, [video('92', 'Show E2.mkv')], T0 - 20);
     await upsertProgress(db, '92', watched(1_000, T0 - 10, true));
     await restoreBackup(db, backup, T0 + 30);
     expect((await getProgressMap(db)).get('92')).toMatchObject({

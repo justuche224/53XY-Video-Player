@@ -1,16 +1,16 @@
+import { normalizeTitle } from './normalize-title';
 import type { LibraryVideo } from './types';
 
 /** How long a missing file with nothing saved about it is remembered. */
 export const MISSING_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** Same path: a re-encode or a re-measured file may drift a little. */
+/** Same name and folder: another download of an episode may drift a little. */
 const SAME_FOLDER_TOLERANCE_MS = 1_000;
 /**
- * Another folder: the very same file measures the same wherever it lives, so
- * this stays tight. Names like "S01E01.mkv" repeat across shows, and episodes
- * of different shows can easily be within a second of each other.
+ * The very same file measures the same whatever it is called and wherever it
+ * lives, so this stays tight: episodes are often within a second of each other.
  */
-const OTHER_FOLDER_TOLERANCE_MS = 100;
+const SAME_FILE_TOLERANCE_MS = 100;
 
 /** A video the library knows about. `missingSince` is null while it is on the phone. */
 export interface KnownVideo extends LibraryVideo {
@@ -33,9 +33,9 @@ export interface ReconcilePlan {
  *
  * Saved history belongs to a file, and Android's ids are only a hint about
  * which file that is: a download deleted and fetched again gets a new id, and a
- * rebuilt media index can give an old id to another video. So a file that is
- * gone is remembered rather than deleted, and matched by name and length when
- * it turns up again.
+ * rebuilt media index, or this database restored onto another phone, puts old
+ * ids on other videos. So a file that is gone is remembered rather than
+ * deleted, and matched by name and length when it turns up again.
  */
 export function planReconcile(
   known: KnownVideo[],
@@ -44,6 +44,7 @@ export function planReconcile(
 ): ReconcilePlan {
   const knownById = new Map(known.map((v) => [v.id, v]));
   const scannedIds = new Set(scanned.map((v) => v.id));
+  const isSameFile = sameFileCheck(known, scanned);
 
   const park: ReconcilePlan['park'] = [];
   const save: LibraryVideo[] = [];
@@ -51,7 +52,7 @@ export function planReconcile(
 
   for (const video of scanned) {
     const before = knownById.get(video.id);
-    const sameFile = before !== undefined && !isOtherFile(before, video);
+    const sameFile = before !== undefined && isSameFile(before, video);
     if (sameFile && before.missingSince === null && !changed(before, video)) continue;
     save.push(video);
     if (sameFile) continue;
@@ -77,11 +78,28 @@ export function planReconcile(
 
 const nameKey = (v: { filename: string }) => v.filename.toLowerCase();
 
-/** A rename keeps the length and a re-encode keeps the name. Both changing means another file. */
-function isOtherFile(a: LibraryVideo, b: LibraryVideo): boolean {
-  if (nameKey(a) === nameKey(b)) return false;
-  if (a.durationMs === null || b.durationMs === null) return false;
-  return Math.abs(a.durationMs - b.durationMs) > SAME_FOLDER_TOLERANCE_MS;
+/**
+ * Whether the file listed under an id now is the one that was listed under it
+ * before, when both may have been renamed, moved or replaced since.
+ */
+function sameFileCheck(known: KnownVideo[], scanned: LibraryVideo[]) {
+  const asItWas = (v: LibraryVideo) => `${v.durationMs}|${v.modifiedAt}|${v.uri}`;
+  const knownFiles = new Set(known.map(asItWas));
+  const knownPaths = new Set(known.filter((v) => v.missingSince === null).map((v) => v.uri));
+  const scannedPaths = new Set(scanned.map((v) => v.uri));
+
+  return (before: KnownVideo, video: LibraryVideo): boolean => {
+    if (before.uri === video.uri) return true;
+    // A file that is exactly where and as it was has not come from another path.
+    if (knownFiles.has(asItWas(video))) return false;
+    if (before.durationMs !== null && video.durationMs !== null &&
+      Math.abs(before.durationMs - video.durationMs) > SAME_FILE_TOLERANCE_MS) return false;
+    // Renaming or moving a file leaves the time it was last written alone.
+    if (before.modifiedAt !== null && before.modifiedAt === video.modifiedAt) return true;
+    // Some apps set that time too. Then the old path has to be empty now, and
+    // the new one cannot be where another video already was.
+    return !scannedPaths.has(before.uri) && !knownPaths.has(video.uri);
+  };
 }
 
 function changed(a: LibraryVideo, b: LibraryVideo): boolean {
@@ -95,6 +113,15 @@ function changed(a: LibraryVideo, b: LibraryVideo): boolean {
     a.modifiedAt !== b.modifiedAt ||
     a.createdAt !== b.createdAt
   );
+}
+
+/**
+ * Where a video's title comes from: its own name, or for one like "S01E01.mkv",
+ * which every show has, the nearest folder that is more than a number.
+ */
+function titleSource({ filename, folder }: Pick<LibraryVideo, 'filename' | 'folder'>): string {
+  const names = [filename, ...folder.split('/').reverse()];
+  return names.find((name) => !/^\d*$/.test(normalizeTitle(name)))?.toLowerCase() ?? '';
 }
 
 /**
@@ -114,7 +141,8 @@ export function findSameFile<T extends LibraryVideo>(
     // Without both lengths only an identical path is convincing.
     if (!measured && !sameFolder) continue;
     const drift = measured ? Math.abs(file.durationMs! - video.durationMs!) : 0;
-    if (drift > (sameFolder ? SAME_FOLDER_TOLERANCE_MS : OTHER_FOLDER_TOLERANCE_MS)) continue;
+    if (drift > (sameFolder ? SAME_FOLDER_TOLERANCE_MS : SAME_FILE_TOLERANCE_MS)) continue;
+    if (!sameFolder && titleSource(video) !== titleSource(file)) continue;
     const better =
       best === null ||
       (sameFolder && !best.sameFolder) ||

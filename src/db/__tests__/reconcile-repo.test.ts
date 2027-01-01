@@ -178,6 +178,64 @@ describe('reconcileLibrary', () => {
     expect((await getAllVideos(db)).every((v) => v.firstSeenAt === T0)).toBe(true);
   });
 
+  describe('tells apart files that look alike when Android hands its ids out again', () => {
+    const MINUTE = 60_000;
+    /** Ids 1 and 2 trade places; the files themselves have not moved. */
+    async function afterSwap(a: LibraryVideo, b: LibraryVideo) {
+      await reconcileLibrary(db, [a, b], T0);
+      await upsertProgress(db, '1', progress(10_000, T0));
+      await upsertProgress(db, '2', progress(20_000, T0));
+      await reconcileLibrary(db, [{ ...a, id: '2' }, { ...b, id: '1' }], T0 + DAY);
+      const map = await getProgressMap(db);
+      return { a: map.get('2')?.positionMs, b: map.get('1')?.positionMs };
+    }
+
+    it('with one name in two folders', async () => {
+      const a = video('1', 'S01E01.mkv', { folder: '/Show A', modifiedAt: 10 });
+      const b = video('2', 'S01E01.mkv', { folder: '/Show B', durationMs: 2_500_000, modifiedAt: 20 });
+      expect(await afterSwap(a, b)).toEqual({ a: 10_000, b: 20_000 });
+    });
+
+    it('with lengths less than a second apart', async () => {
+      const a = video('1', 'Show S01E01.mkv', { modifiedAt: 10 });
+      const b = video('2', 'Show S01E02.mkv', { durationMs: 1_320_300, modifiedAt: 20 });
+      expect(await afterSwap(a, b)).toEqual({ a: 10_000, b: 20_000 });
+    });
+
+    it('with nearly the same length and the same file time', async () => {
+      const a = video('1', 'Show S01E01.mkv');
+      const b = video('2', 'Show S01E02.mkv', { durationMs: 1_320_030 });
+      expect(await afterSwap(a, b)).toEqual({ a: 10_000, b: 20_000 });
+    });
+
+    it('but follows a season renamed by one episode, where the ids are right', async () => {
+      const season = [1, 2, 3].map((n) =>
+        video(String(n), `Show S01E0${n}.mkv`, { durationMs: 22 * MINUTE + n * 30, modifiedAt: n }));
+      await reconcileLibrary(db, season, T0);
+      for (const n of [1, 2, 3]) await upsertProgress(db, String(n), progress(n * 10_000, T0));
+      await reconcileLibrary(
+        db,
+        season.map((v, i) => video(v.id, `Show S01E0${i + 2}.mkv`, { durationMs: v.durationMs, modifiedAt: v.modifiedAt })),
+        T0 + DAY,
+      );
+      const map = await getProgressMap(db);
+      expect([1, 2, 3].map((n) => map.get(String(n))?.positionMs)).toEqual([10_000, 20_000, 30_000]);
+    });
+  });
+
+  it('asks the folder which show it is when the name does not say', async () => {
+    const episode = (id: string, folder: string) => video(id, 'S01E01.mkv', { folder });
+    await reconcileLibrary(db, [episode('1', '/sdcard/Show A/Season 1')], T0);
+    await upsertProgress(db, '1', progress(0, T0, true));
+
+    // Another show's first episode, to the millisecond as long.
+    await reconcileLibrary(db, [episode('2', '/sdcard/Show B/Season 1')], T0 + 1);
+    expect((await getProgressMap(db)).has('2')).toBe(false);
+
+    await reconcileLibrary(db, [episode('3', '/card/Show A/Season 1')], T0 + 2);
+    expect((await getProgressMap(db)).get('3')?.completed).toBe(true);
+  });
+
   it('starts clean when an id is reused by a file it has never seen', async () => {
     await reconcileLibrary(db, [video('1', 'A.mkv', { durationMs: 100_000 })], T0);
     await upsertProgress(db, '1', progress(10_000, T0));
@@ -200,6 +258,12 @@ describe('reconcileLibrary', () => {
       db,
       [video('1', 'renamed.mkv'), video('2', 'b.mkv', { durationMs: 1_000 })],
       T0 + 1,
+    );
+    // Some apps set the file's time when they rename it.
+    await reconcileLibrary(
+      db,
+      [video('1', 'renamed again.mkv', { modifiedAt: 2 }), video('2', 'b.mkv', { durationMs: 1_000 })],
+      T0 + 2,
     );
     const map = await getProgressMap(db);
     expect(map.get('1')?.positionMs).toBe(10_000);
