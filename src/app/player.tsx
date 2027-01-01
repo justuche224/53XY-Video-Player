@@ -102,6 +102,7 @@ import { SystemVolume } from '@/native/system-volume';
 import { deviceLanguage, useSubtitles } from '@/subtitles/use-subtitles';
 import { useSubtitleStyle } from '@/subtitles/use-subtitle-style';
 import { EmbeddedSubtitleOverlay } from '@/components/player/embedded-subtitle-overlay';
+import { PlaybackErrorCard } from '@/components/player/playback-error-card';
 import { SubtitleOverlay } from '@/components/player/subtitle-overlay';
 import { SubtitleDelayBar } from '@/components/player/subtitle-delay-bar';
 import { SubtitleSearchSheet } from '@/components/player/subtitle-search-sheet';
@@ -110,6 +111,7 @@ import { MomentSnackbar } from '@/components/player/moment-snackbar';
 import { MomentsStorageSheet } from '@/components/moments-storage-sheet';
 import { useCaptureMoment, useMigrateMoments, useUpdateMomentNote } from '@/moments/use-capture-moment';
 import { useEmbeddedCue } from '@/player/use-embedded-cue';
+import { usePlaybackFailure } from '@/player/use-playback-failure';
 import { momentsDirIsShared, invalidateMomentsDir } from '@/moments/storage';
 import { getSetting, setSetting } from '@/db/settings-repo';
 import { openAllFilesAccessSettings } from '@/subtitles/storage-access';
@@ -272,6 +274,7 @@ export default function PlayerScreen() {
   // Embedded subtitle cues, kept in a ref rather than state — see the hook.
   const embeddedCueRef = useEmbeddedCue(player);
   const audioBoost = useAudioBoost(player);
+  const failureReason = usePlaybackFailure(player, uri);
 
   const { backgroundPlay } = useBackgroundPlay();
   const { pictureInPicture } = usePictureInPicture();
@@ -499,6 +502,9 @@ export default function PlayerScreen() {
   const flushProgress = useCallback(() => {
     if (!canPersistRef.current || skipFlushForRef.current === currentVideoIdRef.current) return;
     if (progressReadyForRef.current !== currentVideoIdRef.current) return;
+    // Still 0: nothing has loaded, or it never will. There is no progress to
+    // save, and a row without a length would reset the saved percentage.
+    if (lastDurationSecRef.current === 0) return;
     const positionMs = positionToStoreSec(lastPositionSecRef.current, resumeGapRef.current) * 1000;
     const durationMs = lastDurationSecRef.current > 0 ? lastDurationSecRef.current * 1000 : null;
     upsertProgress(
@@ -1903,6 +1909,24 @@ export default function PlayerScreen() {
     handleNavigateTo(next, { creditsNudge: nudge });
   }
 
+  // ── "Try again" on a video that failed ───────────────────────────────────
+  function handleRetryPlayback() {
+    const position = lastPositionSecRef.current;
+    // The tracks arrive again as on a fresh open, and the saved choices with
+    // them. A loaded subtitle file is still in place, so it keeps its turn.
+    subtitleRestoreStartedRef.current = subtitles.active !== null;
+    audioRestoreStartedRef.current = false;
+    userSelectedSubtitleRef.current = false;
+    userSelectedAudioRef.current = false;
+    ignoreIfReleased(() => {
+      // Not replaceAsync: it detours through another native queue, so the seek
+      // below could run first and be lost.
+      player.replace(source, true);
+      if (position > 0) player.currentTime = position;
+      player.play();
+    }, 'retryPlayback');
+  }
+
   // ── Scrub preview strip (lazy background generation) ─────────────────────
   const previewStrip = usePreviewStrip(videoId, uri, canPersist ? durationSec : 0);
   const previewFor = previewStrip.getFrame;
@@ -2097,21 +2121,24 @@ export default function PlayerScreen() {
                 onBack={transition.dismiss}
                 right={topBarRight}
               />
-              <CenterControls
-                playing={playing}
-                isEnded={!playing && durationSec > 0 && positionSec >= durationSec - 0.5}
-                onToggle={handleTogglePlay}
-                onPrev={
-                  queue
-                    ? () => {
-                        if (prev) void handleNavigateTo(prev);
-                      }
-                    : undefined
-                }
-                onNext={queue ? handleNext : undefined}
-                hasPrev={prev !== null}
-                hasNext={next !== null}
-              />
+              {/* The failure card takes this spot. */}
+              {failureReason === null && (
+                <CenterControls
+                  playing={playing}
+                  isEnded={!playing && durationSec > 0 && positionSec >= durationSec - 0.5}
+                  onToggle={handleTogglePlay}
+                  onPrev={
+                    queue
+                      ? () => {
+                          if (prev) void handleNavigateTo(prev);
+                        }
+                      : undefined
+                  }
+                  onNext={queue ? handleNext : undefined}
+                  hasPrev={prev !== null}
+                  hasNext={next !== null}
+                />
+              )}
               <View pointerEvents="box-none">
                 {introAction !== null && (
                   <SkipIntroPill
@@ -2228,6 +2255,19 @@ export default function PlayerScreen() {
                     setSavedMoment(null);
                   }}
                   onDismiss={() => setSavedMoment(null)}
+                />
+              </View>
+            )}
+
+            {/* Can't-play card: same placement rationale as the autoplay card. In
+                the middle, so the seek bar stays free: after a damaged stretch you
+                can move on and try again from there. */}
+            {failureReason !== null && (
+              <View style={styles.failureContainer} pointerEvents="box-none">
+                <PlaybackErrorCard
+                  reason={failureReason}
+                  onRetry={handleRetryPlayback}
+                  onPlayNext={next ? () => handleNavigateTo(next) : undefined}
                 />
               </View>
             )}
@@ -2407,6 +2447,11 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     alignItems: 'center',
+  },
+  failureContainer: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   snackbarContainer: {
     position: 'absolute',
