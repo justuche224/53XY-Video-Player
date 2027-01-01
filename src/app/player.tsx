@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, BackHandler, PixelRatio, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import type { AppStateStatus } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import {
@@ -38,7 +39,8 @@ import {
   cycleMode, isDisplayMode, maxPinchScale, modeLabel, restingScale, snapZoom,
   type DisplayMode, type ZoomState,
 } from '@/player/zoom';
-import { readResumeRewind, shouldShowSkipIntro } from '@/player/player-prefs';
+import { introMarkFits, skipIntroAction } from '@/player/intro';
+import { readResumeRewind } from '@/player/player-prefs';
 import { positionToStoreSec, resumeTargetMs, shouldResume, type ResumeGap } from '@/player/resume';
 import {
   endReplay,
@@ -92,9 +94,9 @@ import { LockOverlay } from '@/components/player/lock-overlay';
 import { AutoplayCard } from '@/components/player/autoplay-card';
 import { SleepSheet } from '@/components/player/sleep-sheet';
 import { CreditsNudgeSnackbar, ShowSheet } from '@/components/player/show-sheet';
+import { SkipIntroPill } from '@/components/player/skip-intro-pill';
 import { PlayerToast } from '@/components/player/player-toast';
 import { PlayerTransitionOverlay, usePlayerTransition } from '@/components/player/player-transition-stage';
-import { PlayerPressableScale } from '@/components/player/player-pressable-scale';
 import { ChromeButton } from '@/components/player/chrome-button';
 import { SystemVolume } from '@/native/system-volume';
 import { deviceLanguage, useSubtitles } from '@/subtitles/use-subtitles';
@@ -116,7 +118,6 @@ import { shouldShowPlayerCard } from '@/onboarding/coach';
 import { SETTING_KEYS } from '@/onboarding/policy';
 import { useCoachFlag } from '@/onboarding/use-coach-flag';
 import { useOnboarding } from '@/onboarding/onboarding-provider';
-import { ON_ARTWORK } from '@/theme/resolve-theme';
 import { useTheme } from '@/theme/theme-provider';
 
 // Vertical-swipe sensitivity: a drag of ~(screen height / VERTICAL_GAIN) spans
@@ -250,7 +251,8 @@ export default function PlayerScreen() {
 
   const { doubleTapSec, boostRate, rememberSpeed, skipIntroSec } = usePlayerPrefs();
   const introSec = resolveIntroSec(skipIntroSec, showPrefs.prefs);
-  const { spacing, radius } = useTheme();
+  const { spacing } = useTheme();
+  const insets = useSafeAreaInsets();
   const [rate, setRate] = useState(1);
   const preShowRateRef = useRef<number | null>(null);
   const showRateAppliedRef = useRef(false);
@@ -309,6 +311,10 @@ export default function PlayerScreen() {
   const [abLoop, setAbLoop] = useState<AbLoopState>({ kind: 'off' });
   const abLoopRef = useRef(abLoop);
   const [skipIntroDismissed, setSkipIntroDismissed] = useState(false);
+  const introAction = skipIntroAction(
+    positionSec, durationSec, showPrefs.prefs.introStartSec, introSec, skipIntroDismissed,
+  );
+  const introMarked = introMarkFits(durationSec, showPrefs.prefs.introStartSec, introSec);
 
   // ── Tracks state ─────────────────────────────────────────────────────────
   const [subtitleTracks, setSubtitleTracks] = useState<SubtitleTrack[]>([]);
@@ -1506,10 +1512,15 @@ export default function PlayerScreen() {
   }
 
   function handleSkipIntro() {
-    const position = lastPositionSecRef.current;
-    const duration = lastDurationSecRef.current;
-    if (!shouldShowSkipIntro(position, duration, introSec, skipIntroDismissed)) return;
-    handleUserSeek(seekTarget(position, introSec, duration));
+    const action = skipIntroAction(
+      lastPositionSecRef.current,
+      lastDurationSecRef.current,
+      showPrefs.prefs.introStartSec,
+      introSec,
+      skipIntroDismissed,
+    );
+    if (action === null) return;
+    handleUserSeek(action.targetSec);
     setSkipIntroDismissed(true);
   }
 
@@ -2075,20 +2086,11 @@ export default function PlayerScreen() {
                 hasNext={next !== null}
               />
               <View pointerEvents="box-none">
-                {shouldShowSkipIntro(positionSec, durationSec, introSec, skipIntroDismissed) && (
-                  <PlayerPressableScale
+                {introAction !== null && (
+                  <SkipIntroPill
                     onPress={handleSkipIntro}
-                    style={[
-                      styles.skipIntroPill,
-                      {
-                        marginRight: spacing.md,
-                        marginBottom: spacing.sm,
-                        borderRadius: radius.pill,
-                        backgroundColor: ON_ARTWORK.tonal,
-                      },
-                    ]}>
-                    <Text style={styles.skipIntroText}>Skip Intro</Text>
-                  </PlayerPressableScale>
+                    style={{ marginRight: spacing.md, marginBottom: spacing.sm }}
+                  />
                 )}
                 <BottomBar
                   positionSec={positionSec}
@@ -2133,6 +2135,21 @@ export default function PlayerScreen() {
                 </View>
               )}
             </ControlsOverlay>
+
+            {/* A marked intro's Skip Intro shows without the chrome, like the
+                autoplay card below: inside PlayerGestures for the gesture
+                relation, outside ControlsOverlay so it is not faded out. When
+                the chrome is up, the copy above the bottom bar takes over. */}
+            {introMarked && introAction !== null && !controlsVisible && (
+              <View
+                pointerEvents="box-none"
+                style={[
+                  styles.skipIntroResting,
+                  { right: spacing.md + insets.right, bottom: spacing.xl + insets.bottom },
+                ]}>
+                <SkipIntroPill onPress={handleSkipIntro} />
+              </View>
+            )}
 
             {/* Autoplay-next card: INSIDE PlayerGestures so its buttons get the
                 gesture-arena relation (blocksExternalGesture) and a tap can't
@@ -2353,16 +2370,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  skipIntroPill: {
-    alignSelf: 'flex-end',
-    minHeight: 36,
-    paddingHorizontal: 12,
-    justifyContent: 'center',
-  },
-  skipIntroText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#fff',
+  skipIntroResting: {
+    position: 'absolute',
   },
   audioNoticeContainer: {
     position: 'absolute',
